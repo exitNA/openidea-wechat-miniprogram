@@ -2,16 +2,19 @@
 
 [English](README.md) · 简体中文
 
-**首个正式版本计划为 0.1.0（`v0.1.0`）**
-目前仍待整合复审和签名。本文介绍候选版本，正式安装包尚未发布。
+**版本 0.1.0** · `exitna.wechat-miniprogram`
 
 插件为 WXML、WXSS 和 WXS 提供语法高亮，并支持从 WXML 和 WXSS 跳转到关联文件中的定义。目标版本为 OpenIDEA 0.1.63，声明兼容插件 API `^1.26`，对应 API 1.26.0。其他 IDE 版本尚未验证。
 
 ## 安装
 
-1. 如果装过试验版 `local.wechat-miniprogram`，请先禁用或卸载。正式版 ID 为 `exitna.wechat-miniprogram`，需要单独安装。同时启用两个版本可能导致文件关联冲突。
-2. 正式发布后，从 [GitHub Releases](https://github.com/exitNA/openidea-wechat-miniprogram/releases) 下载 `exitna.wechat-miniprogram-0.1.0.oiplugin` 和配套的 SHA-256 文件，核对校验值。
-3. 在 **Settings → Plugins → 齿轮 → Install Plugin from Package File…** 选择安装包。启用后重新打开小程序文件。安装无需 Rust 或 Node.js。
+1. 在 [GitHub Releases](https://github.com/exitNA/openidea-wechat-miniprogram/releases) 核对版本。使用 `exitna.wechat-miniprogram-0.1.0.oiplugin` 和同名 `.sha256` 文件，在下载目录运行下方命令。校验失败请勿安装。
+2. 在 OpenIDEA 打开 **Settings → Plugins → 齿轮 → Install Plugin from Package File…**，选择 `.oiplugin` 文件。
+3. 这是未签名的本地安装包，未经官方市场认证。仅在信任来源时确认安装。启用插件后重新打开文件。
+
+```sh
+shasum -a 256 -c exitna.wechat-miniprogram-0.1.0.oiplugin.sha256
+```
 
 **可选权限** — 授予 `project.read` 后可使用定义跳转。插件仅在请求跳转时读取当前项目的相关源码和配置，包括 IDE 提供的未保存内容。它不会扫描整个项目，也不申请网络、命令执行、文件写入或项目外文件访问权限。拒绝授权仍可使用高亮。
 
@@ -58,7 +61,9 @@ sh tests/run.sh
 
 这些命令生成未签名的本地测试包。测试脚本在临时目录下载编辑器源码和依赖，检查包内 WASM、UTF-8 范围和编辑器样式。在 Unix 上可将 `OPENIDEA_SOURCE` 设为解压后的 [OpenIDEA v0.1.63 源码](https://github.com/l0ng-ai/openidea/tree/v0.1.63)目录，再运行 `python3 tests/host/run.py "$OPENIDEA_SOURCE"`。这项可选的[宿主集成测试](tests/host/run.py)会在临时目录编译 Wasmtime 运行时，验证授权、拒绝授权、未保存缓冲区和跨文件跳转。
 
-**桌面图形界面尚未实测。** 自动化测试未覆盖桌面操作。可在编辑器中打开[示例](fixtures/expressions.wxml)和[边界样例](fixtures/boundaries.wxml)，检查注释快捷键、浅深色主题对比度和编辑恢复。
+## 贡献
+
+提交修改时请附上最小复现示例和对应的回归测试。可在编辑器中打开[示例](fixtures/expressions.wxml)和[边界样例](fixtures/boundaries.wxml)，检查注释快捷键、浅深色主题对比度和编辑恢复。
 
 ## 许可
 

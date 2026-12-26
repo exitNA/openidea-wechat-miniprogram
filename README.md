@@ -2,16 +2,19 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**Planned first release · 0.1.0 (`v0.1.0`)**
-Final integration review and signing are pending. This document describes the candidate. No official package is available yet.
+**Version 0.1.0** · `exitna.wechat-miniprogram`
 
 This plugin highlights WXML, WXSS and WXS files in OpenIDEA. Use **Go to Definition** in WXML or WXSS to open related project files. The plugin targets OpenIDEA 0.1.63 and declares plugin API `^1.26` (reference API 1.26.0). Other IDE versions are unverified.
 
 ## Install
 
-1. If you used the experimental `local.wechat-miniprogram`, disable or uninstall it first. The new ID, `exitna.wechat-miniprogram`, requires a separate installation. Enabling both can cause conflicting file associations.
-2. After publication, download `exitna.wechat-miniprogram-0.1.0.oiplugin` and its SHA-256 file from [Releases](https://github.com/exitNA/openidea-wechat-miniprogram/releases). Verify the checksum.
-3. Choose **Settings → Plugins → gear → Install Plugin from Package File…**, select the package, enable it and reopen your files. Installing a package requires neither Rust nor Node.js.
+1. Check the version on [GitHub Releases](https://github.com/exitNA/openidea-wechat-miniprogram/releases). Place `exitna.wechat-miniprogram-0.1.0.oiplugin` and its matching `.sha256` file in the same directory and run the command below there. Stop if verification fails.
+2. In OpenIDEA, choose **Settings → Plugins → gear → Install Plugin from Package File…** and select the `.oiplugin` file.
+3. This package is unsigned and has no marketplace verification. Confirm installation only if you trust the source. Enable the plugin and reopen your files.
+
+```sh
+shasum -a 256 -c exitna.wechat-miniprogram-0.1.0.oiplugin.sha256
+```
 
 **Optional permission** — Grant `project.read` for navigation. On each request the plugin reads related source and configuration files in the open project, including unsaved buffers supplied by the IDE. It does not scan the whole project or request network, shell, write or external file access. Highlighting works without this permission.
 
@@ -58,7 +61,9 @@ sh tests/run.sh
 
 This produces an unsigned local test package. The test script fetches editor sources and dependencies in a temporary directory, then checks the packaged WASM, UTF-8 ranges and editor styles. For optional [host integration tests](tests/host/run.py) on Unix, run `python3 tests/host/run.py "$OPENIDEA_SOURCE"` with `OPENIDEA_SOURCE` pointing to the unpacked [OpenIDEA v0.1.63 source](https://github.com/l0ng-ai/openidea/tree/v0.1.63). The script builds the Wasmtime runtime in a temporary directory to test permission grants and denials, unsaved buffers and cross-file navigation.
 
-**Desktop verification is pending.** The automated tests do not exercise the desktop GUI. Check comment shortcuts, theme contrast and recovery after edits in the [example](fixtures/expressions.wxml) and [boundary cases](fixtures/boundaries.wxml).
+## Contributing
+
+Include a minimal example and a regression test with your change. Check comment shortcuts, theme contrast and recovery after edits in the [example](fixtures/expressions.wxml) and [boundary cases](fixtures/boundaries.wxml).
 
 ## License
 
