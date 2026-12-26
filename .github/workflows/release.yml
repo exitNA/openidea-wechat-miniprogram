@@ -1,0 +1,109 @@
+name: Release
+# Only the default branch owns this workflow and the release environment.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+  RUN_ID: ${{ github.event.workflow_run.id }}
+  ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+
+jobs:
+  candidate:
+    if: >-
+      github.repository == 'exitNA/openidea-wechat-miniprogram' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - name: Identify the tag-only artifact without running any tag code
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prefix="tested-$TESTED_SHA-$ATTEMPT-"
+          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[].name')
+          found=''
+          while IFS= read -r name; do
+            [[ "$name" == "$prefix"* ]] || continue
+            tag=${name#"$prefix"}
+            [[ -z "$found" && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            found=$tag
+          done <<< "$names"
+          echo "tag=$found" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: candidate
+    if: needs.candidate.outputs.tag != ''
+    environment: release
+    concurrency: release-${{ needs.candidate.outputs.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.candidate.outputs.tag }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify protected main before consuming the tested package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci/release-guard.sh
+          package=$(python3 scripts/ci/package.py)
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+          bash scripts/ci/cli.sh
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: tested-${{ env.TESTED_SHA }}-${{ env.ATTEMPT }}-${{ env.RELEASE_TAG }}
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Restore tested WASM
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          unzip -p "dist/$PACKAGE" dist/plugin.wasm > dist/plugin.wasm
+          openidea-plugin check .
+      - name: Recheck protected main, remote tag and release before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-guard.sh
+      - name: Sign with publisher key
+        env:
+          OPENIDEA_PLUGIN_SIGNING_KEY: ${{ secrets.OPENIDEA_PLUGIN_SIGNING_KEY }}
+        run: bash scripts/ci/sign.sh
+      - name: Compare payload, verify signature and checksum
+        env:
+          OPENIDEA_PLUGIN_PUBLIC_KEY: ${{ vars.OPENIDEA_PLUGIN_PUBLIC_KEY }}
+        run: |
+          python3 scripts/ci/verify.py
+          cd "$RUNNER_TEMP/release"
+          openidea-plugin check "$PACKAGE"
+          openidea-plugin index .
+          sha256sum "$PACKAGE" > "$PACKAGE.sha256"
+          sha256sum -c "$PACKAGE.sha256"
+      - name: Recheck remote state and create a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci/release-guard.sh
+          cd "$RUNNER_TEMP/release"
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --generate-notes "$PACKAGE" "$PACKAGE.sha256"
