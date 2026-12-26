@@ -47,7 +47,7 @@ jobs:
 
   publish:
     needs: candidate
-    if: needs.candidate.outputs.tag != ''
+    if: needs.candidate.outputs.tag != '' && github.run_attempt == 1
     environment: release
     concurrency: release-${{ needs.candidate.outputs.tag }}
     runs-on: ubuntu-24.04
@@ -76,27 +76,11 @@ jobs:
           run-id: ${{ env.RUN_ID }}
           github-token: ${{ github.token }}
           path: dist
-      - name: Restore tested WASM
-        run: |
-          mkdir "$RUNNER_TEMP/release"
-          unzip -p "dist/$PACKAGE" dist/plugin.wasm > dist/plugin.wasm
-          openidea-plugin check .
-      - name: Recheck protected main, remote tag and release before signing
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/release-guard.sh
-      - name: Sign with publisher key
-        env:
-          OPENIDEA_PLUGIN_SIGNING_KEY: ${{ secrets.OPENIDEA_PLUGIN_SIGNING_KEY }}
-        run: bash scripts/ci/sign.sh
-      - name: Compare payload, verify signature and checksum
-        env:
-          OPENIDEA_PLUGIN_PUBLIC_KEY: ${{ vars.OPENIDEA_PLUGIN_PUBLIC_KEY }}
+      - name: Verify the original unsigned package and create its checksum
         run: |
           python3 scripts/ci/verify.py
-          cd "$RUNNER_TEMP/release"
+          cd dist
           openidea-plugin check "$PACKAGE"
-          openidea-plugin index .
           sha256sum "$PACKAGE" > "$PACKAGE.sha256"
           sha256sum -c "$PACKAGE.sha256"
       - name: Recheck remote state and create a new release
@@ -104,6 +88,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bash scripts/ci/release-guard.sh
-          cd "$RUNNER_TEMP/release"
+          cd dist
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --notes "未签名 · Unsigned. Verify SHA-256 and install only if you trust the source. CI: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT" \
             --generate-notes "$PACKAGE" "$PACKAGE.sha256"
