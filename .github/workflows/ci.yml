@@ -60,6 +60,17 @@ jobs:
           bash scripts/ci/regression.sh
           CARGO_PROFILE_DEV_DEBUG=0 python3 tests/host/run.py "$OPENIDEA_SOURCE"
           git diff --exit-code HEAD
+      - name: Verify unsigned package and SHA-256
+        run: |
+          python3 scripts/ci/verify.py
+          (cd dist && sha256sum "$PACKAGE" > "$PACKAGE.sha256" && sha256sum -c "$PACKAGE.sha256")
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            if bash scripts/ci/release-guard.sh 2>"$RUNNER_TEMP/guard.log"; then
+              echo "Unexpected release permission without a tag" >&2
+              exit 1
+            fi
+            grep -F 'Missing tested tag' "$RUNNER_TEMP/guard.log"
+          fi
       - name: Pass tested package to release only
         if: github.ref_type == 'tag'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
