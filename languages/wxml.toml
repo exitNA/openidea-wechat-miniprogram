@@ -1,0 +1,5 @@
+id = "wxml"
+name = "WXML"
+extensions = ["wxml"]
+block-comment = ["<!--", "-->"]
+indent = { tab-size = 2, insert-spaces = true }

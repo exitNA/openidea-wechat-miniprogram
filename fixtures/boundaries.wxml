@@ -1,0 +1,4 @@
+<view wx:if="{{a<b?x==1:y>0}}" title='中文🙂 {{left<right?"好":"坏"}}' bindtap="go"/>
+<wxs module="f">var a=1; //foo</wxs><button id="after-line">{{next}}</button>
+<wxs module="g">var b=2; /* 未完成 🪐</wxs ><text id="after-block"/>
+<wxs module="h">var re=/["'\/]/g; var str=`中文 ${name} </wxs>`; var n=total/count;</wxs><image src="ok"/>

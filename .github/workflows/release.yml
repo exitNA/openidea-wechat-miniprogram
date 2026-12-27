@@ -1,0 +1,97 @@
+name: Release
+# Only the default branch owns this workflow and the release environment.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+  RUN_ID: ${{ github.event.workflow_run.id }}
+  ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+
+jobs:
+  candidate:
+    if: >-
+      github.repository == 'exitNA/openidea-wechat-miniprogram' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - name: Identify the tag-only artifact without running any tag code
+        id: find
+        env:
+          CI_REF: ${{ github.event.workflow_run.head_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prefix="tested-$TESTED_SHA-$ATTEMPT-"
+          names=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[].name')
+          found=''
+          while IFS= read -r name; do
+            [[ "$name" == "$prefix"* ]] || continue
+            tag=${name#"$prefix"}
+            [[ -z "$found" && "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+            [[ "$tag" == "$CI_REF" ]] || exit 1
+            found=$tag
+          done <<< "$names"
+          echo "tag=$found" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: candidate
+    if: needs.candidate.outputs.tag != '' && github.run_attempt == 1
+    environment: release
+    concurrency: release-${{ needs.candidate.outputs.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.candidate.outputs.tag }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify protected main before consuming the tested package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci/release-guard.sh
+          package=$(python3 scripts/ci/package.py)
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+          bash scripts/ci/cli.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-${{ env.TESTED_SHA }}-${{ env.ATTEMPT }}-${{ env.RELEASE_TAG }}
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: dist
+          digest-mismatch: error
+      - name: Verify the original unsigned package and create its checksum
+        run: |
+          python3 scripts/ci/verify.py
+          cd dist
+          openidea-plugin check "$PACKAGE"
+          sha256sum "$PACKAGE" > "$PACKAGE.sha256"
+          sha256sum -c "$PACKAGE.sha256"
+      - name: Recheck remote state and create a new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/ci/release-guard.sh
+          cd dist
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --notes "未签名 · Unsigned. Verify SHA-256 and install only if you trust the source. CI: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT" \
+            --generate-notes "$PACKAGE" "$PACKAGE.sha256"

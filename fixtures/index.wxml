@@ -1,0 +1,9 @@
+<!-- 列表 -->
+<wxs module="fmt" src="./format.wxs" />
+<view wx:if="{{ready}}" class="panel">
+  <button wx:for="{{items}}" wx:key="id" bind:tap="select" catchtouchmove="stop">
+    {{index + 1}}. {{fmt.label(item.name)}}
+  </button>
+  <user-card data-id="{{current.id}}" bindtap="open" catch:tap="stop" />
+</view>
+<text wx:else>加载中</text>
