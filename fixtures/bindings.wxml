@@ -1,0 +1,2 @@
+<view wx:if="{{ok}}" wx:for="{{list}}" wx:key="id" bindtap="go" catch:tap="{{fn}}"/>
+<button bindtap="next">{{fmt.label(item.name)}}</button>

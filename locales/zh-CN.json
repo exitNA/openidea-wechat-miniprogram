@@ -1,0 +1,4 @@
+{
+  "Reads related files for cross-file navigation. Syntax highlighting works without this permission.": "读取关联文件，用于跨文件代码跳转。不授权仍可使用语法高亮。",
+  "### 0.1.0\n\n- Highlight WXML, WXSS and WXS.\n- Jump from WXML to event handlers and data fields in JavaScript or TypeScript.\n- Find templates, components and styles, and open imported files and registered pages.": "### 0.1.0\n\n- 高亮 WXML、WXSS 和 WXS。\n- 从 WXML 跳转到 JavaScript 或 TypeScript 中的事件处理方法和数据字段。\n- 查找模板、组件和样式，打开导入文件和已注册的页面。"
+}

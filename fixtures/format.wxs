@@ -1,0 +1,7 @@
+// 显示名称
+var prefix = "昵称：";
+/* 默认名称 */
+function label(name) {
+  return prefix + (name || "访客");
+}
+module.exports = { label: label };

@@ -1,0 +1,14 @@
+<!-- 中文🙂 {{ignored}} <button/> -->
+<view wx:if="{{!ok}}" wx:for="{{list}}" wx:key="id" bindtap="go" catch:tap="{{fn}}">
+  {{a ? x : y}} {{a && b}} {{a &amp;&amp; b}}
+  <template is="item" data="{{...item}}"/>
+  <text title="前缀 {{fmt.label(user.name, '}}')}} 后缀">{{ {id: 42, name: '🦀'} }}</text>
+  <button disabled="{{count < 2}}">继续</button>
+</view>
+<wxs module="fmt">
+  // {{ignored}}
+  var marker = "</wxs>";
+  /* block */
+  function label(name) { return name || '访客'; }
+  module.exports = { label: label };
+</wxs>

@@ -1,0 +1,7 @@
+id = "wxs"
+name = "WXS"
+extensions = ["wxs"]
+ui-mode = "JavaScript"
+line-comment = "//"
+block-comment = ["/*", "*/"]
+indent = { tab-size = 2, insert-spaces = true }

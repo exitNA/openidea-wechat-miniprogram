@@ -1,0 +1,6 @@
+id = "wxss"
+name = "WXSS"
+extensions = ["wxss"]
+ui-mode = "CSS"
+block-comment = ["/*", "*/"]
+indent = { tab-size = 2, insert-spaces = true }

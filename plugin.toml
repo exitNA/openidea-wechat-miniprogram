@@ -1,0 +1,37 @@
+id = "exitna.wechat-miniprogram"
+name = "微信小程序插件"
+version = "0.1.0"
+icon = "icon.svg"
+description = "高亮 WXML、WXSS 和 WXS，支持跨文件跳转到事件、数据、模板、组件、样式与页面定义。"
+change-notes = """
+### 0.1.0
+
+- Highlight WXML, WXSS and WXS.
+- Jump from WXML to event handlers and data fields in JavaScript or TypeScript.
+- Find templates, components and styles, and open imported files and registered pages."""
+categories = ["languages", "frameworks"]
+license = "Apache-2.0"
+homepage = "https://github.com/exitNA/openidea-wechat-miniprogram"
+authors = ["exitNA"]
+engines.openidea = "^1.26"
+wasm = "dist/plugin.wasm"
+activation = ["on-language:wxml"]
+
+[[contributes.languages]]
+path = "languages/wxml.toml"
+
+[[contributes.languages]]
+path = "languages/wxss.toml"
+
+[[contributes.languages]]
+path = "languages/wxs.toml"
+
+[[contributes.providers]]
+kinds = ["definition"]
+languages = ["wxml", "wxss", "wxs", "json", "javascript", "typescript"]
+
+[capabilities]
+optional = ["project.read"]
+
+[capabilities.reasons]
+"project.read" = "Reads related files for cross-file navigation. Syntax highlighting works without this permission."

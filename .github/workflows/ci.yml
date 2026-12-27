@@ -1,0 +1,81 @@
+name: CI
+on:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check package coordinates
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_PROTECTED" != true ]]; then
+            echo "Release tags must be protected by repository rules" >&2
+            exit 1
+          fi
+          package=$(python3 scripts/ci/package.py)
+          echo "PACKAGE=$package" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.18.1'
+          package-manager-cache: false
+      - name: Install pinned tools
+        run: |
+          bash scripts/ci/cli.sh
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy --target wasm32-wasip2
+      - name: Format, lint and test all Rust targets
+        run: |
+          source_dir=$(python3 scripts/ci/sdk.py)
+          echo "OPENIDEA_SOURCE=$source_dir" >> "$GITHUB_ENV"
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build and check package
+        run: |
+          export CARGO_TARGET_WASM32_WASIP2_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD=project"
+          cargo build --locked --release --target wasm32-wasip2
+          mkdir dist
+          cp target/wasm32-wasip2/release/wechat_miniprogram.wasm dist/plugin.wasm
+          python3 - <<'PY'
+          import os, pathlib
+          wasm = pathlib.Path("dist/plugin.wasm").read_bytes()
+          if any(path in wasm for path in [os.fsencode(os.getcwd()), os.fsencode(os.environ["HOME"]), b"/Users/"]):
+              raise SystemExit("Absolute build path found in WASM")
+          PY
+          openidea-plugin check .
+          openidea-plugin pack . --out "dist/$PACKAGE"
+          openidea-plugin check "dist/$PACKAGE"
+          bash scripts/ci/regression.sh
+          CARGO_PROFILE_DEV_DEBUG=0 python3 tests/host/run.py "$OPENIDEA_SOURCE"
+          git diff --exit-code HEAD
+      - name: Verify unsigned package and SHA-256
+        run: |
+          python3 scripts/ci/verify.py
+          (cd dist && sha256sum "$PACKAGE" > "$PACKAGE.sha256" && sha256sum -c "$PACKAGE.sha256")
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            if bash scripts/ci/release-guard.sh 2>"$RUNNER_TEMP/guard.log"; then
+              echo "Unexpected release permission without a tag" >&2
+              exit 1
+            fi
+            grep -F 'Missing tested tag' "$RUNNER_TEMP/guard.log"
+          fi
+      - name: Pass tested package to release only
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tested-${{ github.sha }}-${{ github.run_attempt }}-${{ github.ref_name }}
+          path: dist/*.oiplugin
+          if-no-files-found: error
+          retention-days: 1
