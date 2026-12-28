@@ -29,13 +29,13 @@ public = args.public.read_text(encoding="ascii").strip()
 if len(base64.b64decode(public, validate=True)) != 32:
     sys.exit("Invalid Ed25519 public key")
 
-package = subprocess.check_output([sys.executable, "scripts/ci/package.py"], text=True).strip()
-subprocess.run([sys.executable, "scripts/ci/verify.py"], env=dict(os.environ, PACKAGE=package), check=True)
+package = subprocess.check_output([sys.executable, "scripts/ci.py", "package"], text=True).strip()
+subprocess.run([sys.executable, "scripts/ci.py", "verify"], env=dict(os.environ, PACKAGE=package), check=True)
 manifest = tomllib.loads(Path("plugin.toml").read_text(encoding="utf-8"))
 version = manifest["version"]
 plugin = manifest["id"]
 repo = "https://github.com/exitNA/openidea-wechat-miniprogram"
-asset = f"{plugin}-{version}-signed.oiplugin"
+asset = f"wechat-miniprogram-{version}.oiplugin"
 if args.signed.name != asset or args.signed.is_symlink():
     sys.exit(f"Expected {asset}")
 

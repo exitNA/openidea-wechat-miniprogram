@@ -68,10 +68,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/ci/release-guard.sh
-          package=$(python3 scripts/ci/package.py)
+          python3 scripts/ci.py release-guard
+          package=$(python3 scripts/ci.py package)
           echo "PACKAGE=$package" >> "$GITHUB_ENV"
-          bash scripts/ci/cli.sh
+          python3 scripts/ci.py cli
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tested-${{ env.TESTED_SHA }}-${{ env.ATTEMPT }}-${{ env.RELEASE_TAG }}
@@ -81,7 +81,7 @@ jobs:
           digest-mismatch: error
       - name: Verify the original unsigned package and create its checksum
         run: |
-          python3 scripts/ci/verify.py
+          python3 scripts/ci.py verify
           cd dist
           openidea-plugin check "$PACKAGE"
           sha256sum "$PACKAGE" > "$PACKAGE.sha256"
@@ -90,7 +90,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          bash scripts/ci/release-guard.sh
+          python3 scripts/ci.py release-guard
           cd dist
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --notes "未签名 · Unsigned. Verify SHA-256 and install only if you trust the source. CI: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT" \

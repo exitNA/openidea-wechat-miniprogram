@@ -4,7 +4,7 @@
 
 ## 构建与打标
 
-- 先在分支和 PR 通过 CI。Ubuntu 24.04 使用 Rust 1.98.0、wasm32-wasip2、Node 24.18.1、插件 Cargo.lock、裁剪宿主的 `tests/host/Cargo.lock` 和 `scripts/ci/package-lock.json`。SDK、编辑器和宿主共用 [OpenIDEA v0.1.63 提交](https://github.com/l0ng-ai/openidea/tree/7e204e15aed6c2305d36e565c8133a2b03639484)，对应 Plugin API 1.26.0。Cargo 直接锁定 Git rev，禁止跟踪 main。升级时一起复核 SDK rev、锁文件、CLI 摘要、引擎兼容范围及宿主回归。更新宿主锁时，在与 `tests/host/run.py` 相同的临时裁剪工作区放入官方 Cargo.lock，运行 `cargo metadata --format-version=1` 裁剪后复核差异，将结果保存到 `tests/host/Cargo.lock`。宿主测试始终使用 `cargo run --locked`。
+- 先在分支和 PR 通过 CI。Ubuntu 24.04 使用 Python 3.11+、Rust 1.98.0、wasm32-wasip2、Node 24.18.1、插件 Cargo.lock、裁剪宿主的 `tests/host/Cargo.lock` 和 `tests/package-lock.json`。SDK、编辑器和宿主共用 [OpenIDEA v0.1.63 提交](https://github.com/l0ng-ai/openidea/tree/7e204e15aed6c2305d36e565c8133a2b03639484)，对应 Plugin API 1.26.0。Cargo 直接锁定 Git rev，禁止跟踪 main。升级时一起复核 SDK rev、锁文件、CLI 摘要、引擎兼容范围及宿主回归。更新宿主锁时，在与 `tests/host/run.py` 相同的临时裁剪工作区放入官方 Cargo.lock，运行 `cargo metadata --format-version=1` 裁剪后复核差异，将结果保存到 `tests/host/Cargo.lock`。宿主测试始终使用 `cargo run --locked`。
 - 分支 push 和 PR 执行格式、Clippy、Rust 单测、路径重映射、WASM 构建、官方 check/pack、包内容和编辑器渲染断言、宿主定义跳转回归。CI 不接收签名密钥。发布前手动在目标 IDE 复验安装、亮暗主题、定义跳转与拒绝权限场景，确认更新说明、版本和实际构建一致。
 - 仅从已审核、已合并、工作树干净的 main 创建全新稳定标签。完成最终审查后才能打标签。标签严格为不低于 `v0.1.0` 的 `vX.Y.Z`，去掉小写 v 后必须等于两份清单版本，无前导零、预发布或构建后缀。先确认目标标签和 Release 未使用。
 
@@ -14,7 +14,7 @@ git pull --ff-only
 test -z "$(git status --porcelain)" || exit 1
 test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || exit 1
 git log -1 --oneline
-PACKAGE=$(python3 scripts/ci/package.py) || exit 1
+PACKAGE=$(python3 scripts/ci.py package) || exit 1
 VERSION=${PACKAGE#exitna.wechat-miniprogram-}
 VERSION=${VERSION%.oiplugin}
 git tag -a "v$VERSION" -m "Release $VERSION" HEAD && git push origin "refs/tags/v$VERSION"
@@ -26,9 +26,9 @@ git tag -a "v$VERSION" -m "Release $VERSION" HEAD && git push origin "refs/tags/
 2. 核对插件 ID、版本、文件清单和权限。执行下列检查，并在干净的 IDE 配置中测试安装及拒绝权限后的行为。
 
 ```sh
-PACKAGE=$(python3 scripts/ci/package.py) || exit 1
+PACKAGE=$(python3 scripts/ci.py package) || exit 1
 export PACKAGE
-python3 scripts/ci/verify.py || exit 1
+python3 scripts/ci.py verify || exit 1
 (cd dist && openidea-plugin check "$PACKAGE" && shasum -a 256 "$PACKAGE" > "$PACKAGE.sha256")
 ```
 
@@ -75,19 +75,19 @@ chmod 600 "$keys/exitna.key"
 set -eu
 umask 077
 keys="$HOME/.config/openidea/publishers/exitna"
-PACKAGE=$(python3 scripts/ci/package.py)
+PACKAGE=$(python3 scripts/ci.py package)
 export PACKAGE
-python3 scripts/ci/verify.py
+python3 scripts/ci.py verify
 (cd dist && shasum -a 256 -c "$PACKAGE.sha256")
 stage=$(mktemp -d "$HOME/openidea-release.XXXXXXXX")
 unzip -q "dist/$PACKAGE" -d "$stage/files"
-asset="${PACKAGE%.oiplugin}-signed.oiplugin"
+asset="${PACKAGE#exitna.}"
 openidea-plugin pack "$stage/files" --publisher exitna --key "$keys/exitna.key" --out "$stage/$asset"
 python3 scripts/marketplace.py "$stage/$asset" "$keys/exitna.pub" "$stage/review"
 (cd "$stage/review" && shasum -a 256 -c "$asset.sha256")
 printf '%s\n' "$stage/review"
 ```
 
-**提交前。** 先独立复审签名包和公钥，再由所有者单独批准将 `-signed.oiplugin` 及同名校验文件作为新增资产附到该版本 Release。不得替换已有资产或绕过保护。若仓库禁止追加资产，先停止并调整发布方案。未登记的签名可能被 IDE 拒绝安装。
+**提交前。** 先独立复审签名包和公钥，再由所有者单独批准将 `wechat-miniprogram-<版本>.oiplugin` 及同名校验文件作为新增资产附到该版本 Release。不得替换已有资产或绕过保护。若仓库禁止追加资产，先停止并调整发布方案。未登记的签名可能被 IDE 拒绝安装。
 
 从公开 Release 重新下载签名资产，比对原件及 `review/plugins/exitna.wechat-miniprogram.toml` 的 URL 和 SHA-256。未核验前不要提交。首次 PR 只含该条目及 `review/publishers/exitna.toml`，附源码提交、构建方法、授权理由和测试结果。后续版本追加版本记录，保留已有密钥与兼容版本。官方 CI 还会使用最新 CLI 复核。合并并更新索引后从 Available 验证安装。
