@@ -1,14 +1,13 @@
 id = "exitna.wechat-miniprogram"
-name = "微信小程序插件"
-version = "0.1.0"
+name = "WeChat Mini Program"
+version = "0.1.1"
 icon = "icon.svg"
-description = "高亮 WXML、WXSS 和 WXS，支持跨文件跳转到事件、数据、模板、组件、样式与页面定义。"
+description = "WeChat Mini Program plugin (微信小程序插件) with syntax highlighting for WXML, WXSS and WXS. Jump to event handlers, data fields, templates, components, styles and pages."
 change-notes = """
-### 0.1.0
+### 0.1.1
 
-- Highlight WXML, WXSS and WXS.
-- Jump from WXML to event handlers and data fields in JavaScript or TypeScript.
-- Find templates, components and styles, and open imported files and registered pages."""
+- Find WeChat Mini Program by its English or Chinese name.
+- View the overview, release notes and permission explanation in English or Chinese."""
 categories = ["languages", "frameworks"]
 license = "Apache-2.0"
 homepage = "https://github.com/exitNA/openidea-wechat-miniprogram"

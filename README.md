@@ -10,6 +10,6 @@ English · [简体中文](README.zh-CN.md)
 
 Use **Go to Definition** (⌘B on macOS). Navigation needs permission to read related files in your project. Highlighting works without it. Dynamic bindings and ambiguous references may have no destination.
 
-[Download the plugin](https://github.com/exitNA/openidea-wechat-miniprogram/releases) and choose **Settings → Plugins → ⚙ → Install Plugin from Package File…**.
+[Download the plugin](https://github.com/exitNA/openidea-wechat-miniprogram/releases/latest) and choose **Settings → Plugins → ⚙ → Install Plugin from Package File…**.
 
 [Source](https://github.com/exitNA/openidea-wechat-miniprogram) · [Apache-2.0](LICENSE) · [Third-party notices](NOTICE)

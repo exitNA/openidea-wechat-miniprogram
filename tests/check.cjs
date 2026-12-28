@@ -16,7 +16,19 @@ assert(!manifest.capabilities.required);
 assert.deepEqual(manifest.contributes.providers,[{kinds:["definition"],languages:["wxml","wxss","wxs","json","javascript","typescript"]}]);
 const modes = { wxml: "syntax-provider", wxss: "CSS", wxs: "JavaScript" };
 const reason = manifest.capabilities.reasons["project.read"];
-assert(reason && JSON.parse(read("locales/zh-CN.json"))[reason]);
+const zh = JSON.parse(read("locales/zh-CN.json"));
+assert.equal(manifest.name, "WeChat Mini Program");
+// Marketplace search ignores descriptionLocales, so keep the Chinese alias in the base description.
+assert.match(manifest.description, /微信小程序插件/);
+for (const text of [manifest.description, manifest["change-notes"], reason]) {
+  assert.match(text, /[A-Za-z]/);
+  assert.doesNotMatch(text.replace("(微信小程序插件)", ""), /\p{Script=Han}/u);
+  assert.match(zh[text], /\p{Script=Han}/u, "Missing Chinese translation for " + text);
+}
+for (const text of [manifest["change-notes"], zh[manifest["change-notes"]]])
+  assert.equal(text.split("\n")[0], "### " + manifest.version);
+for (const text of [manifest.description, zh[manifest.description]])
+  for (const ext of Object.keys(modes)) assert(text.includes(ext.toUpperCase()));
 const files = ["locales/zh-CN.json", "plugin.toml", "README.md","NOTICE","LICENSE",manifest.wasm];
 assert(!("icon-dark" in manifest) || "icon" in manifest, "icon-dark needs icon");
 for (const key of ["icon", "icon-dark"]) {

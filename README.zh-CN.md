@@ -10,6 +10,6 @@
 
 使用「转到定义」（macOS 上按 ⌘B）跳转。跳转需要读取项目相关文件的权限，未授权也能使用高亮。动态绑定或目标不唯一时可能无法跳转。
 
-[下载插件包](https://github.com/exitNA/openidea-wechat-miniprogram/releases)，在「设置 → 插件 → ⚙ → 从插件包文件安装」中选择下载的文件。
+[下载插件包](https://github.com/exitNA/openidea-wechat-miniprogram/releases/latest)，在「设置 → 插件 → ⚙ → 从插件包文件安装」中选择下载的文件。
 
 [源码](https://github.com/exitNA/openidea-wechat-miniprogram) · [Apache-2.0](LICENSE) · [第三方许可](NOTICE)
