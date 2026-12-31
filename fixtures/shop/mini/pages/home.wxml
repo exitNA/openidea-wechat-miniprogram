@@ -1,0 +1,2 @@
+<x-item bind:tap="submit" />
+<navigator url="./cart?from=home">{{user.name}}</navigator>

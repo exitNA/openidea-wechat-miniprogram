@@ -1,0 +1,4 @@
+{
+  "pages": ["pages/home", "pages/cart"],
+  "usingComponents": { "x-item": "/ui/item" }
+}
