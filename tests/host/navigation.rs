@@ -67,6 +67,7 @@ fn main() {
         ("demo.wxml", ""),
         ("demo.wxss", "@import './base.wxss'; .card{}"),
         ("other.wxml", ""),
+        ("forecast.svg", "<svg/>"),
         ("base.wxss", ".shared{}"),
         ("lib.wxs", ""),
         ("app.json", r#"{"usingComponents":{"x-nav":"/other"}}"#),
@@ -74,6 +75,10 @@ fn main() {
         fs::write(root.join(name), body).unwrap();
     }
     fs::write(base.join("outside.wxml"), "").unwrap();
+    let sdk = root.join("node_modules/miniprogram-api-typings");
+    fs::create_dir_all(sdk.join("types/wx")).unwrap();
+    fs::write(sdk.join("package.json"), r#"{"name":"miniprogram-api-typings","version":"5.1.2"}"#).unwrap();
+    fs::write(sdk.join("types/wx/lib.wx.api.d.ts"), format!("/*{}*/\n    interface Wx {{\n        /** [void wx.request()](https://developers.weixin.qq.com/miniprogram/dev/api/network/request/wx.request.html)\n         * 需要基础库： `1.2.0`\n         * Local SDK version */\n        request(): void\n        /** [Object wx.getSystemInfoSync()](https://developers.weixin.qq.com/miniprogram/dev/api/base/system/wx.getSystemInfoSync.html)\n         * @deprecated 基础库版本 [2.20.1](https://developers.weixin.qq.com/miniprogram/dev/framework/compatibility.html) 起已废弃，请使用 [wx.getDeviceInfo](https://developers.weixin.qq.com/miniprogram/dev/api/base/system/wx.getDeviceInfo.html) 替换 */\n        getSystemInfoSync(): Object\n    }}\n", "x".repeat(1_600_000))).unwrap();
     // Host 1.26 stat follows symlinks before exposing metadata. A link
     // inside the project remains accessible even outside miniprogramRoot.
     std::os::unix::fs::symlink(base.join("outside.wxml"), root.join("alias.wxml")).unwrap();
@@ -111,7 +116,131 @@ fn main() {
                 .unwrap()
                 .is_empty()
         );
+        let doc = ProviderDocument {
+            path: root.join("demo.ts"),
+            language: "typescript".into(),
+            version: 1,
+            text: "if (typeof wx !== 'undefined') wx.request()".into(),
+        };
+        let start = Instant::now();
+        let api = doc.text.find("request").unwrap() as u32;
+        let hover = rt.provide_hover(&doc, Pos::new(0, api + 2), timeout).unwrap().unwrap();
+        assert!(hover.markdown.contains(if allowed { "5.1.2" } else { "5.3.2" }), "{}", hover.markdown);
+        assert_eq!(hover.range.unwrap().start, Pos::new(0, api));
+        println!("project.read={allowed} SDK hover: {:?}", start.elapsed());
+        let shadowed = ProviderDocument {
+            text: "function request(wx) { wx.request() }".into(),
+            ..doc
+        };
+        let at = shadowed.text.rfind("request").unwrap() as u32 + 2;
+        assert!(rt.provide_hover(&shadowed, Pos::new(0, at), timeout).unwrap().is_none());
+        println!("project.read={allowed} local wx: no SDK hover");
+        let deprecated = ProviderDocument {
+            path: root.join("demo.ts"),
+            language: "typescript".into(),
+            version: 6,
+            text: "/*😀*/ wx.getSystemInfoSync(); wx.request(); obj.wx.getSystemInfoSync();".into(),
+        };
+        let start=Instant::now();
+        let items=rt.provide_diagnostics(&deprecated, timeout).unwrap();
+        assert_eq!(items.len(),1);
+        assert_eq!(items[0].severity,ide_core::Severity::Warning);
+        assert!(!items[0].deprecated && !items[0].unnecessary);
+        assert!(items[0].message.contains("不代表已移除") && items[0].message.contains("2.20.1") && items[0].message.contains("wx.getDeviceInfo"));
+        assert!(items[0].message.contains(if allowed { "5.1.2" } else { "5.3.2" }));
+        let pos=deprecated.text.find("getSystemInfoSync").unwrap();
+        assert_eq!(items[0].range.start,Pos::new(0,deprecated.text[..pos].encode_utf16().count() as u32));
+        assert_eq!(items[0].range.end,Pos::new(0,deprecated.text[..pos+"getSystemInfoSync".len()].encode_utf16().count() as u32));
+        println!("project.read={allowed} SDK Warning no strike-through: {:?}",start.elapsed());
+        let local_wx=ProviderDocument { text:"const wx = custom; wx.getSystemInfoSync()".into(), ..deprecated };
+        assert!(rt.provide_diagnostics(&local_wx,timeout).unwrap().is_empty());
+
+        for (source, expected) in [
+            ("const t = `${wx.request()}`", true),
+            ("import {wx as local} from 'custom'; wx.request()", true),
+            ("const t = `${wx = custom}`; wx.request()", false),
+            ("wx **= custom; wx.request()", false),
+            ("(wx) = custom; wx.request()", false),
+            ("if (ok) {} /wx.request/.test(text)", false),
+            ("function f() {} /wx.request/.test(text)", false),
+            ("class C {} /wx.request/.test(text)", false),
+            ("const obj = {value: 1} / wx.request()", true),
+            ("const fn = function f() {} / wx.request()", true),
+            ("const Cls = class C {} / wx.request()", true),
+        ] {
+            let document = ProviderDocument {
+                path: root.join("demo.ts"),
+                language: "typescript".into(),
+                version: 2,
+                text: source.into(),
+            };
+            let at = document.text.rfind("request").unwrap() as u32 + 2;
+            assert_eq!(rt.provide_hover(&document, Pos::new(0, at), timeout).unwrap().is_some(), expected, "{source}");
+            println!("project.read={allowed} SDK context: {expected}");
+        }
+        let large = ProviderDocument {
+            path: root.join("demo.ts"),
+            language: "typescript".into(),
+            version: 3,
+            text: format!("{}wx.request()", "if (typeof wx !== 'undefined') consume(wx); ".repeat(3000)),
+        };
+        let at = large.text.rfind("request").unwrap() as u32 + 2;
+        let start = Instant::now();
+        assert!(rt.provide_hover(&large, Pos::new(0, at), timeout).unwrap().is_some());
+        println!("project.read={allowed} {}-byte SDK hover: {:?}", large.text.len(), start.elapsed());
+        let warning_large=ProviderDocument {
+            path: root.join("demo.ts"),language:"typescript".into(),version:7,
+            text:large.text.replace("wx.request()", "wx.getSystemInfoSync()"),
+        };
+        let start=Instant::now();
+        let items=rt.provide_diagnostics(&warning_large,timeout).unwrap();
+        assert_eq!(items.len(),1);
+        assert_eq!(items[0].severity,ide_core::Severity::Warning);
+        println!("project.read={allowed} {}-byte SDK Warning: {:?}",warning_large.text.len(),start.elapsed());
+
+        let division = ProviderDocument {
+            path: root.join("demo.ts"),
+            language: "typescript".into(),
+            version: 4,
+            text: format!("{}wx.request()", "consume(wx) / 2; ".repeat(3000)),
+        };
+        let start = Instant::now();
+        let at = division.text.rfind("request").unwrap() as u32 + 2;
+        assert!(rt.provide_hover(&division, Pos::new(0, at), timeout).unwrap().is_some());
+        println!("project.read={allowed} {}-byte division-heavy SDK hover: {:?}", division.text.len(), start.elapsed());
+        for count in [100usize, 500, 2000, 4000] {
+            let source = format!("const s = `{}`; wx.request()", "${({}) / 1}${ /* gap */ /wx.request/ }".repeat(count));
+            let at = source.rfind("request").unwrap();
+            let literal_at = source[..at].rfind("request").unwrap();
+            let template = ProviderDocument {
+                path: root.join("demo.ts"),
+                language: "typescript".into(),
+                version: 5,
+                text: source,
+            };
+            let start = Instant::now();
+            assert!(rt.provide_hover(&template, Pos::new(0, at as u32 + 2), timeout).unwrap().is_some());
+            let positive = start.elapsed();
+            let start = Instant::now();
+            assert!(rt.provide_hover(&template, Pos::new(0, literal_at as u32 + 2), timeout).unwrap().is_none());
+            println!("project.read={allowed} templates={count}, bytes={} SDK hover: {:?}, regex rejected: {:?}", template.text.len(), positive, start.elapsed());
+            let warning_template=ProviderDocument {
+                path: root.join("demo.ts"),language:"typescript".into(),version:8,
+                text:template.text.replace("wx.request", "wx.getSystemInfoSync"),
+            };
+            let start=Instant::now();
+            let items=rt.provide_diagnostics(&warning_template,timeout).unwrap();
+            assert_eq!(items.len(),1, "regex bodies must not generate deprecation warnings");
+            assert_eq!(items[0].severity,ide_core::Severity::Warning);
+            assert!(!items[0].deprecated);
+            println!("project.read={allowed} templates={count}, bytes={} SDK Warning: {:?}",warning_template.text.len(),start.elapsed());
+
+        }
+
+
         for (i, (stem, line, needle, dest)) in [
+            ("demo", "<image src='/forecast.svg'/>", "forecast", "forecast.svg"),
+            ("demo", "<image src='https://example.com/forecast.svg'/>", "forecast", ""),
             ("demo", "😀<view catch:tap='tap'/>", "tap'", "demo.ts"),
             ("page", "<view bindtap='save'/>", "save", "page.js"),
             ("demo", "{{count}}", "count", "demo.ts"),
@@ -211,7 +340,7 @@ fn main() {
                     assert_eq!(result[0].range.start, Pos::new(0, col));
                     assert_eq!(result[0].range.end, Pos::new(0, col + needle.len() as u32));
                 }
-                if i == 0 {
+                if stem == "demo" && needle == "tap'" {
                     assert_eq!(result[0].range.start, Pos::new(1, 6));
                     assert_eq!(result[0].range.end, Pos::new(1, 9))
                 }

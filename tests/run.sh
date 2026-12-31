@@ -14,6 +14,6 @@ curl -fsSL --retry 2 "$base/styles/tokens.css" -o tokens.css
 echo '{"private":true}' > package.json
 npm install --ignore-scripts --no-audit --no-fund @codemirror/lang-css@6.3.1 \
   @codemirror/lang-javascript@6.2.5 \
-  @lezer/highlight@1.2.5 esbuild@0.25.11 smol-toml@1.4.2
+  @lezer/highlight@1.2.5 esbuild@0.25.11 smol-toml@1.4.2 marked@18.1.1
 node_modules/.bin/esbuild syntaxHighlight.ts highlight.ts cssTags.ts jsTags.ts --bundle --platform=node --packages=external --outdir=build
 node check.cjs "$root"

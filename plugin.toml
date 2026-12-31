@@ -1,20 +1,32 @@
 id = "exitna.wechat-miniprogram"
 name = "WeChat Mini Program"
-version = "0.1.1"
+version = "0.1.2"
 icon = "icon.svg"
-description = "WeChat Mini Program plugin (微信小程序插件) with syntax highlighting for WXML, WXSS and WXS. Jump to event handlers, data fields, templates, components, styles and pages."
+description = "WeChat Mini Program plugin (微信小程序插件) with syntax highlighting for WXML, WXSS and WXS. Jump to event handlers, data fields, templates, components, styles, local images and pages. Hover over wx APIs for official SDK documentation, compatibility and deprecation."
 change-notes = """
+### 0.1.2
+
+- WXML image path navigation
+- Official WeChat API documentation on hover
+- Deprecated API warnings
+
 ### 0.1.1
 
 - Find WeChat Mini Program by its English or Chinese name.
-- View the overview, release notes and permission explanation in English or Chinese."""
+- View the overview, release notes and permission explanation in English or Chinese.
+
+### 0.1.0
+
+- Highlight WXML, WXSS and WXS.
+- Jump from WXML to event handlers and data fields in JavaScript or TypeScript.
+- Find templates, components and styles, and open imported files and registered pages."""
 categories = ["languages", "frameworks"]
 license = "Apache-2.0"
 homepage = "https://github.com/exitNA/openidea-wechat-miniprogram"
 authors = ["exitNA"]
 engines.openidea = "^1.26"
 wasm = "dist/plugin.wasm"
-activation = ["on-language:wxml"]
+activation = ["on-language:wxml", "on-language:javascript", "on-language:typescript"]
 
 [[contributes.languages]]
 path = "languages/wxml.toml"
@@ -29,8 +41,12 @@ path = "languages/wxs.toml"
 kinds = ["definition"]
 languages = ["wxml", "wxss", "wxs", "json", "javascript", "typescript"]
 
+[[contributes.providers]]
+kinds = ["hover", "diagnostics"]
+languages = ["javascript", "typescript"]
+
 [capabilities]
 optional = ["project.read"]
 
 [capabilities.reasons]
-"project.read" = "Reads related files for cross-file navigation. Syntax highlighting works without this permission."
+"project.read" = "Reads related project files for navigation and installed SDK documentation. Highlighting and bundled API documentation work without this permission."

@@ -4,13 +4,15 @@ on:
     branches: ['**']
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
+  schedule:
+    - cron: '30 2 * * 1'
 
 permissions:
   contents: read
 
 jobs:
   test:
-    if: github.event_name != 'push' || !github.event.deleted
+    if: github.event_name != 'schedule' && (github.event_name != 'push' || !github.event.deleted)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -39,13 +41,14 @@ jobs:
         run: |
           source_dir=$(python3 scripts/ci.py sdk)
           echo "OPENIDEA_SOURCE=$source_dir" >> "$GITHUB_ENV"
+          python3 scripts/sdk.py --check
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
       - name: Build and check package
         run: |
-          export CARGO_TARGET_WASM32_WASIP2_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD=project"
-          cargo build --locked --release --target wasm32-wasip2
+          export CARGO_TARGET_WASM32_WASIP2_RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=rustup --remap-path-prefix=$PWD=project"
+          cargo build --locked --release --lib --target wasm32-wasip2
           mkdir dist
           cp target/wasm32-wasip2/release/wechat_miniprogram.wasm dist/plugin.wasm
           python3 - <<'PY'
@@ -79,3 +82,13 @@ jobs:
           path: dist/*.oiplugin
           if-no-files-found: error
           retention-days: 1
+
+  sdk-update-check:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - run: python3 scripts/sdk.py --latest | tee "$GITHUB_STEP_SUMMARY"

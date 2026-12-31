@@ -162,11 +162,20 @@ pub(super) fn target(text: &str, cursor: usize) -> Option<Target<'_>> {
                     return Some(Target::Template(value));
                 }
             }
-            if attribute == "src" && raw == value {
+            if raw == value && matches!(attribute, "src" | "poster") {
                 let tag = (0..i).rev().find(|&j| tokens[j].kind == H::Tag)?;
-                let ext = match word(tag) {
-                    "include" | "import" => ".wxml",
-                    "wxs" => ".wxs",
+                if matches!(
+                    (word(tag), attribute),
+                    ("image" | "cover-image", "src") | ("video", "poster")
+                ) {
+                    if attr(text, &tokens, tag, attribute)??.0 != value {
+                        return None;
+                    }
+                    return Some(Target::Image(value));
+                }
+                let ext = match (word(tag), attribute) {
+                    ("include" | "import", "src") => ".wxml",
+                    ("wxs", "src") => ".wxs",
                     _ => return None,
                 };
                 return Some(Target::File(value, ext));

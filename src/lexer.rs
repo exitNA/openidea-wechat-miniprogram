@@ -1,4 +1,5 @@
 use openidea_plugin::syntax::{Highlight as H, Token};
+mod js_context;
 
 // All offsets are UTF-8 byte indices. Advance by a complete char or a matched
 // ASCII delimiter. Modes only descend markup -> attribute -> script.
@@ -7,6 +8,8 @@ pub fn scan(text: &str) -> Vec<Token> {
         text,
         pos: 0,
         out: Vec::new(),
+        js: false,
+        valid: true,
     };
     while !l.rest().is_empty() {
         if l.at("<!--") {
@@ -26,6 +29,8 @@ struct Lexer<'a> {
     text: &'a str,
     pos: usize,
     out: Vec<Token>,
+    js: bool,
+    valid: bool,
 }
 fn id_start(c: char) -> bool {
     c == '_' || c == '$' || c.is_alphabetic()
@@ -205,9 +210,11 @@ impl<'a> Lexer<'a> {
         false
     }
     fn wxs_end(&self) -> bool {
-        self.rest()
-            .strip_prefix("</wxs")
-            .is_some_and(|s| s.trim_start().starts_with('>'))
+        !self.js
+            && self
+                .rest()
+                .strip_prefix("</wxs")
+                .is_some_and(|s| s.trim_start().starts_with('>'))
     }
     fn script_comment(&mut self, binding: bool) {
         let line = self.at("//");
@@ -230,20 +237,39 @@ impl<'a> Lexer<'a> {
     }
     // Distinguish a literal in operand position from division after a value.
     fn regexp_allowed(&self, script_start: usize) -> bool {
-        let Some(prev) = self.out.iter().rev().find(|t| t.kind != H::Comment) else {
+        let mut recent = js_context::recent_tokens(&self.out, script_start);
+        let Some(prev) = recent.next() else {
             return true;
         };
-        if prev.range.end <= script_start {
-            return true;
-        }
         let text = &self.text[prev.range.clone()];
+        if self.js {
+            let prior = recent.next();
+            let before = prior.map_or("", |t| &self.text[t.range.clone()]);
+            // A restricted statement followed by a line terminator is
+            // complete; operand-taking keywords expect an expression.
+            // A property with the same spelling is still a value.
+            if !matches!(before, "." | "?.") {
+                let newline = self.text[prev.range.end..self.pos]
+                    .contains(['\r', '\n', '\u{2028}', '\u{2029}']);
+                if matches!(text, "new" | "instanceof" | "in" | "yield" | "await")
+                    || (newline
+                        && (matches!(text, "break" | "continue" | "debugger")
+                            || (matches!(before, "break" | "continue")
+                                && prev.kind == H::Variable)))
+                {
+                    return true;
+                }
+            }
+        }
         match prev.kind {
             H::Operator => !matches!(text, "++" | "--" | "?."),
             H::Punctuation => matches!(text, "(" | "[" | "{" | "," | ";"),
-            H::Keyword => matches!(
-                text,
-                "return" | "throw" | "case" | "typeof" | "void" | "delete"
-            ),
+            H::Keyword => {
+                matches!(
+                    text,
+                    "return" | "throw" | "case" | "typeof" | "void" | "delete"
+                ) || (self.js && matches!(text, "do" | "else"))
+            }
             _ => false,
         }
     }
@@ -305,6 +331,39 @@ impl<'a> Lexer<'a> {
         }
         self.emit(start, H::String);
     }
+    // JS/TS template literals alternate literal text and executable
+    // expressions. Emit only the expression as script tokens; the literal
+    // chunks remain opaque. Existing WXML/WXS lexer behavior is unchanged.
+    fn js_template(&mut self, depth: usize) {
+        let mut start = self.pos;
+        self.bump(); // opening backtick
+        while let Some(c) = self.peek() {
+            if c == '\\' {
+                self.bump();
+                self.bump();
+            } else if c == '`' {
+                self.bump();
+                self.emit(start, H::String);
+                return;
+            } else if self.at("${") {
+                self.bump(); // include '$' in the preceding literal chunk
+                self.emit(start, H::String);
+                self.take("{", H::Punctuation);
+                if depth >= 32 {
+                    self.valid = false;
+                    return;
+                }
+                self.script_depth(false, None, depth + 1);
+                if !self.valid {
+                    return;
+                }
+                start = self.pos;
+            } else {
+                self.bump();
+            }
+        }
+        self.valid = false;
+    }
     fn number(&mut self) {
         let start = self.pos;
         if self.at("0x") || self.at("0X") {
@@ -327,6 +386,9 @@ impl<'a> Lexer<'a> {
         self.emit(start, H::Number);
     }
     fn script(&mut self, binding: bool, quote: Option<char>) {
+        self.script_depth(binding, quote, 0);
+    }
+    fn script_depth(&mut self, binding: bool, quote: Option<char>, depth: usize) {
         let script_start = self.pos;
         let mut braces = 0usize;
         let mut member = false;
@@ -334,6 +396,10 @@ impl<'a> Lexer<'a> {
         while let Some(c) = self.peek() {
             if self.out.len() >= 200_000 {
                 self.pos = self.text.len();
+                self.valid = false;
+                return;
+            }
+            if self.js && depth > 0 && braces == 0 && self.take("}", H::Punctuation) {
                 return;
             }
             if binding {
@@ -355,9 +421,29 @@ impl<'a> Lexer<'a> {
                 self.script_comment(binding);
                 continue;
             }
-            if !binding && c == '/' && self.regexp_allowed(script_start) {
-                self.regexp();
-                continue;
+            if !binding && c == '/' {
+                let previous_group = self.js
+                    && js_context::recent_tokens(&self.out, script_start)
+                        .next()
+                        .is_some_and(|token| matches!(&self.text[token.range.clone()], ")" | "}"));
+                let allowed = if previous_group {
+                    js_context::regex_after_group(self.text, &self.out, script_start, depth > 0)
+                } else {
+                    Some(self.regexp_allowed(script_start))
+                };
+                match allowed {
+                    Some(true) => {
+                        self.regexp();
+                        continue;
+                    }
+                    Some(false) => {}
+                    None => {
+                        // The lexical goal is ambiguous. Suppress SDK hover
+                        // rather than interpret possible regex text as code.
+                        self.valid = false;
+                        return;
+                    }
+                }
             }
             let start = self.pos;
             if id_start(c) {
@@ -384,6 +470,13 @@ impl<'a> Lexer<'a> {
             }
             member = false;
             function = false;
+            if self.js && c == '`' {
+                self.js_template(depth);
+                if !self.valid {
+                    return;
+                }
+                continue;
+            }
             if matches!(c, '\'' | '"' | '`') {
                 self.string(c, binding);
                 continue;
@@ -404,6 +497,16 @@ impl<'a> Lexer<'a> {
             }
             if c == '}' {
                 braces = braces.saturating_sub(1);
+            }
+            if self.js
+                && [
+                    ">>>=", "**=", ">>=", "<<=", "&&=", "||=", "??=", "*=", "/=", "%=", "&=", "|=",
+                    "^=", "**",
+                ]
+                .iter()
+                .any(|op| self.take(op, H::Operator))
+            {
+                continue;
             }
             if [
                 "&amp;&amp;",
@@ -448,6 +551,9 @@ impl<'a> Lexer<'a> {
                 },
             );
         }
+        if self.js && depth > 0 {
+            self.valid = false; // unterminated template interpolation
+        }
     }
 }
 
@@ -456,7 +562,23 @@ pub(crate) fn script_tokens(text: &str) -> Vec<Token> {
         text,
         pos: 0,
         out: Vec::new(),
+        js: false,
+        valid: true,
     };
     lexer.script(false, None);
     lexer.out
+}
+
+/// JS/TS tokens for SDK receiver recognition. A malformed or excessive
+/// template is ambiguous and cannot produce an official API hover.
+pub(crate) fn js_script_tokens(text: &str) -> Option<Vec<Token>> {
+    let mut lexer = Lexer {
+        text,
+        pos: 0,
+        out: Vec::new(),
+        js: true,
+        valid: true,
+    };
+    lexer.script(false, None);
+    lexer.valid.then_some(lexer.out)
 }

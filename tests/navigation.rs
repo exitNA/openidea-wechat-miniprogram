@@ -625,3 +625,45 @@ fn src_data_is_distinct_from_file_imports() {
     assert!(page("<include src='./|a.wxml'/>").is_some());
     assert!(page("<image src='./|a.wxml'/>").is_none());
 }
+
+#[test]
+fn native_static_image_paths() {
+    let h = MockHost::install().with_capabilities(&["project.read"]);
+    h.add_file("project.config.json", r#"{"miniprogramRoot":"weapp/"}"#);
+    h.add_file("weapp/app.json", "{}");
+    h.add_file("weapp/images/icons/forecast.svg", "<svg/>");
+    h.add_file("weapp/p/photo.PNG", "image");
+    h.add_file("weapp/p/data.txt", "text");
+    h.add_file("outside.png", "outside");
+    for (source, expected) in [
+        (
+            "<image src='/images/icons/fore|cast.svg'/>",
+            "/project/weapp/images/icons/forecast.svg",
+        ),
+        (
+            "<cover-image src='../images/icons/fore|cast.svg'/>",
+            "/project/weapp/images/icons/forecast.svg",
+        ),
+        (
+            "<video poster='./pho|to.PNG'/>",
+            "/project/weapp/p/photo.PNG",
+        ),
+        ("<image src='pho|to.PNG'/>", "/project/weapp/p/photo.PNG"),
+    ] {
+        assert_eq!(go("weapp/p/index.wxml", source).unwrap().path, expected);
+    }
+    for source in [
+        "<other src='./pho|to.PNG'/>",
+        "<image src='./data|.txt'/>",
+        "<image src='https://example.org/pho|to.PNG'/>",
+        "<image src='//example.org/pho|to.PNG'/>",
+        "<image src='data:image/png;base64,pho|to.PNG'/>",
+        "<image src='./{{foo}}pho|to.PNG'/>",
+        "<image src='../../outside|.png'/>",
+        "<image src='./no|ne.png'/>",
+        "<image src='./pho|to.PNG?test'/>",
+        "<image src='./pho|to.PNG' src='./photo.PNG'/>",
+    ] {
+        assert!(go("weapp/p/index.wxml", source).is_none(), "{source}");
+    }
+}

@@ -5,6 +5,7 @@
     "@codemirror/lang-javascript": "6.2.5",
     "@lezer/highlight": "1.2.5",
     "esbuild": "0.25.11",
+    "marked": "18.1.1",
     "smol-toml": "1.4.2"
   }
 }

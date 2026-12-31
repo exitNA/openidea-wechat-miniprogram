@@ -15,6 +15,7 @@ const ELEMENT: &str = "[]";
 enum Target<'a> {
     Local(&'a str, usize),
     File(&'a str, &'static str),
+    Image(&'a str),
     Tag(&'a str),
     ComponentPath(String),
     PagePath(String),
@@ -82,6 +83,17 @@ fn resolve(doc: &Document, at: Position) -> Option<Location> {
         Target::Local(name, offset) => Some(location(doc.path.clone(), &doc.text, offset, name)),
         Target::File(src, ext) => {
             if !src.ends_with(ext) || src.starts_with(['@', '~']) {
+                return None;
+            }
+            file(join(&app, parent, src)?)
+        }
+        Target::Image(src) => {
+            if src.starts_with(['@', '~'])
+                || !matches!(
+                    src.rsplit_once('.')?.1.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico"
+                )
+            {
                 return None;
             }
             file(join(&app, parent, src)?)

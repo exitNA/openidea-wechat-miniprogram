@@ -6,7 +6,9 @@ English · [简体中文](README.zh-CN.md)
 
 - Highlight WXML, WXSS and WXS.
 - Jump from WXML to event handlers and data fields in JavaScript or TypeScript.
-- Find templates, components and styles, or open imported files and registered pages.
+- Find templates, components and styles, or open imported files, local images and registered pages.
+- Hover over `wx.` APIs for official SDK descriptions, minimum base-library versions, deprecation and replacement information.
+- See advisory editor warnings for deprecated wx APIs.
 
 Use **Go to Definition** (⌘B on macOS). Navigation needs permission to read related files in your project. Highlighting works without it. Dynamic bindings and ambiguous references may have no destination.
 

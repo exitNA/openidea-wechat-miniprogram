@@ -4,6 +4,7 @@ use openidea_plugin::{
 };
 mod lexer;
 mod navigation;
+mod sdk;
 
 #[derive(Default)]
 pub struct Wechat;
@@ -26,4 +27,4 @@ impl SyntaxProvider for Wechat {
         }
     }
 }
-register_plugin!(Wechat, syntax, providers);
+register_plugin!(Wechat, syntax, providers, hover, diagnostics);
