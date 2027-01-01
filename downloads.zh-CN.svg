@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="632" height="340" viewBox="0 0 632 340" role="img" aria-labelledby="title desc">
   <title id="title">OpenIDEA · 累计下载次数</title>
-  <desc id="desc">累计下载次数: 341 · 2027-01-01 · 更新于 2027-01-01 05:05:54 UTC · 官方索引每日累计包下载（非安装／用户），缓存可能延迟</desc>
+  <desc id="desc">累计下载次数: 344 · 2027-01-01 · 来源 2027-01-01 05:33:20 UTC · 采集 2027-01-01 05:58:42 UTC · UTC每日最新累计包下载（非安装／用户），缺日无采样</desc>
   <style>
     text {font-family:system-ui,sans-serif}
     .heading {fill:#24292f;font-size:15px;font-weight:600}
@@ -16,10 +16,10 @@
       .correction {fill:#f0883e;stroke:#0d1117}
     }
   </style>
-  <text class="heading" x="62" y="26">累计下载次数</text><text class="meta" x="568" y="26" text-anchor="end">更新 01-01 05:05 UTC</text>
+  <text class="heading" x="62" y="26">累计下载次数</text><text class="meta" x="568" y="26" text-anchor="end">来源 01-01 05:33 UTC</text>
   <line class="grid" x1="62" y1="286.000000" x2="568" y2="286.000000"/><text class="tick" x="50" y="290.000000" text-anchor="end">0</text><line class="grid" x1="62" y1="228.000000" x2="568" y2="228.000000"/><text class="tick" x="50" y="232.000000" text-anchor="end">100</text><line class="grid" x1="62" y1="170.000000" x2="568" y2="170.000000"/><text class="tick" x="50" y="174.000000" text-anchor="end">200</text><line class="grid" x1="62" y1="112.000000" x2="568" y2="112.000000"/><text class="tick" x="50" y="116.000000" text-anchor="end">300</text><line class="grid" x1="62" y1="54.000000" x2="568" y2="54.000000"/><text class="tick" x="50" y="58.000000" text-anchor="end">400</text>
-  <path class="axis" d="M62 54V286H568" fill="none"/><text class="tick date" x="62.000000" y="310" text-anchor="middle">12/29</text><text class="tick date" x="188.500000" y="310" text-anchor="middle">12/30</text><text class="tick date" x="315.000000" y="310" text-anchor="middle">12/31</text><text class="tick date" x="441.500000" y="310" text-anchor="middle">01/01</text>
-  <path class="series" d="M138.678912,184.500000 C241.145864,137.319634 343.612816,109.196265 446.079769,93.440000 C452.427218,92.463957 458.774668,92.778330 465.122118,91.120000 C466.205567,90.836939 467.289016,89.308364 468.372465,88.220000"/>
-  <circle class="dot" cx="138.678912" cy="184.500000" r="2.75"/> <circle class="dot" cx="446.079769" cy="93.440000" r="2.75"/> <circle class="dot" cx="465.122118" cy="91.120000" r="2.75"/> <circle class="dot" cx="468.372465" cy="88.220000" r="4"/>
-  <text class="value" x="477.372465" y="78.220000">341</text>
+  <path class="axis" d="M62 54V286H568" fill="none"/><text class="tick date" x="62.000000" y="310" text-anchor="middle">12/29</text><text class="tick date" x="230.666667" y="310" text-anchor="middle">12/30</text><text class="tick date" x="399.333333" y="310" text-anchor="middle">12/31</text><text class="tick date" x="568.000000" y="310" text-anchor="middle">01/01</text>
+  <path class="series" d="M62.000000,184.500000 C230.666667,151.826667 399.333333,119.153333 568.000000,86.480000"/>
+  <circle class="dot" cx="62.000000" cy="184.500000" r="2.75"/> <circle class="dot" cx="568.000000" cy="86.480000" r="4"/>
+  <text class="value" x="577.000000" y="76.480000">344</text>
 </svg>
