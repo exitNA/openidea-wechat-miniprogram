@@ -17,5 +17,3 @@
 [源码](https://github.com/exitNA/openidea-wechat-miniprogram) · [Apache-2.0](LICENSE) · [第三方许可](NOTICE)
 
 [![OpenIDEA 插件市场下载趋势](https://raw.githubusercontent.com/exitNA/openidea-wechat-miniprogram/marketplace-stats/downloads.zh-CN.svg)](https://openidea.sh/zh/plugins)
-
-每日采集官方插件市场索引，累计插件包下载次数（不是安装量或用户数）；缓存可能延迟。

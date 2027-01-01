@@ -3,8 +3,9 @@ import argparse
 import csv
 import io
 import json
+import math
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -15,6 +16,7 @@ INDEX = "https://github.com/l0ng-ai/openidea/releases/latest/download/plugins-in
 CATALOG = "https://raw.githubusercontent.com/l0ng-ai/openidea/dc919e5b541399939859d1ef06b55abd9f38e0d5/docs/snippets/plugin-catalog.jsx"
 FIELDS = ("as_of", "observed_at", "downloads", "version", "source")
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+HISTORICAL_INDEX = re.compile(r"https://github\.com/l0ng-ai/openidea/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/plugins-index\.json")
 MAX_INDEX_BYTES = 32 * 1024 * 1024
 
 
@@ -28,7 +30,7 @@ def fetch_index():
 
 
 def utc_time(value):
-    parsed = datetime.fromisoformat(value)
+    parsed = datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value)
     if parsed.tzinfo is None or parsed.utcoffset() != timezone.utc.utcoffset(parsed):
         raise ValueError("Expected UTC timestamp")
     return parsed
@@ -87,8 +89,13 @@ def load_history(path):
         for row in rows:
             if None in row or any(v is None for v in row.values()):
                 raise ValueError("Invalid download history row")
-            if row["source"] not in (INDEX, CATALOG) or not VERSION.fullmatch(row["version"]):
+            source = row["source"]
+            if (source not in (INDEX, CATALOG) and not HISTORICAL_INDEX.fullmatch(source)) or not VERSION.fullmatch(row["version"]):
                 raise ValueError("Invalid download history provenance")
+            # The pinned catalog supplies a date, not a timestamp. Official release
+            # assets supply the exact Last-Modified time; never infer one for the catalog.
+            if (source == CATALOG) != (len(row["as_of"]) == 10):
+                raise ValueError("Invalid download history time precision")
             if not re.fullmatch(r"[0-9]{1,13}", row["downloads"]):
                 raise ValueError("Invalid download history count")
             row["downloads"] = int(row["downloads"])
@@ -109,71 +116,141 @@ def history_csv(history):
     return stream.getvalue()
 
 
+def pchip_controls(points):
+    """Shape-preserving piecewise cubic Hermite interpolation (Fritsch-Butland)."""
+    if len(points) < 2:
+        return []
+    widths = [b[0] - a[0] for a, b in zip(points, points[1:])]
+    if any(width <= 0 for width in widths):
+        raise ValueError("Chart points must have increasing timestamps")
+    secants = [(b[1] - a[1]) / width for a, b, width in zip(points, points[1:], widths)]
+
+    def endpoint(h0, h1, d0, d1):
+        slope = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+        if slope * d0 <= 0:
+            return 0
+        if d0 * d1 < 0 and abs(slope) > 3 * abs(d0):
+            return 3 * d0
+        return slope
+
+    if len(points) == 2:
+        slopes = secants * 2
+    else:
+        slopes = [endpoint(widths[0], widths[1], secants[0], secants[1])]
+        for i in range(1, len(points) - 1):
+            left, right = secants[i - 1:i + 1]
+            if left * right <= 0:
+                slopes.append(0)
+            else:
+                w1 = 2 * widths[i] + widths[i - 1]
+                w2 = widths[i] + 2 * widths[i - 1]
+                slopes.append((w1 + w2) / (w1 / left + w2 / right))
+        slopes.append(endpoint(widths[-1], widths[-2], secants[-1], secants[-2]))
+    return [
+        ((a[0] + width / 3, a[1] + slopes[i] * width / 3),
+         (b[0] - width / 3, b[1] - slopes[i + 1] * width / 3), b)
+        for i, (a, b, width) in enumerate(zip(points, points[1:], widths))
+    ]
+
+
+def smooth_path(points):
+    def coordinate(point):
+        return f"{point[0]:.6f},{point[1]:.6f}"
+    return "M" + coordinate(points[0]) + " " + " ".join(
+        "C" + " ".join(map(coordinate, segment)) for segment in pchip_controls(points)
+    )
+
+
 def chart(history, chinese=False):
-    title = "插件市场累计下载次数" if chinese else "Cumulative marketplace downloads"
+    # A precise index supersedes date-only chart points on the same UTC date;
+    # both observations remain in CSV, so no intraday order is fabricated.
+    precise_dates = {point_time(row["as_of"]).date() for row in history if len(row["as_of"]) != 10}
+    history = [row for row in history if len(row["as_of"]) != 10 or point_time(row["as_of"]).date() not in precise_dates]
+    title = "累计下载次数" if chinese else "Cumulative downloads"
     latest = history[-1]
     start, end = point_time(history[0]["as_of"]), point_time(latest["as_of"])
-    duration = max((end - start).total_seconds(), 1)
-    ceiling = max(1, max(row["downloads"] for row in history))
-    left = max(56, 16 + 8 * len(f"{ceiling:,}"))
-    points = []
-    for row in history:
-        x = left + (576 - left) * (point_time(row["as_of"]) - start).total_seconds() / duration
-        y = 168 - 106 * row["downloads"] / ceiling
-        points.append(f"{x:.2f},{y:.2f}")
     first_date, last_date = start.date(), end.date()
+    base = datetime.combine(first_date, datetime.min.time(), timezone.utc)
+    days = (last_date - first_date).days + 1
+    duration = days * 86400
+    maximum = max(1, max(row["downloads"] for row in history))
+    rough = max(1, maximum / 4)
+    magnitude = 10 ** math.floor(math.log10(rough))
+    step = int(next(n * magnitude for n in (1, 2, 5, 10) if n * magnitude >= rough))
+    ceiling = math.ceil(maximum / step) * step
+    left, right, top, bottom = 62, 568, 54, 286
+    value = f'{latest["downloads"]:,}'
+    # Reserve horizontal room for a long endpoint label.
+    font_size = min(23, max(13, 220 // len(value)))
+    right = min(right, 620 - 9 - math.ceil(font_size * .60 * len(value)))
+
+    def x_at(when):
+        return left + (right - left) * (when - base).total_seconds() / duration
+
+    def y_at(count):
+        return bottom - (bottom - top) * count / ceiling
+
+    def axis_number(count):
+        for unit, scale in (("T", 10**12), ("B", 10**9), ("M", 10**6), ("k", 1000)):
+            if count >= scale:
+                return f"{count / scale:g}{unit}"
+        return str(count)
+
+    points = [(x_at(point_time(row["as_of"])), y_at(row["downloads"])) for row in history]
     timestamp = latest["as_of"] if len(latest["as_of"]) == 10 else end.strftime("%Y-%m-%d %H:%M:%S")
-    updated = f"更新于 {timestamp} UTC" if chinese else f"Updated {timestamp} UTC"
+    display_time = last_date.strftime("%m-%d") if len(latest["as_of"]) == 10 else end.strftime("%m-%d %H:%M")
+    updated = ("更新 " if chinese else "Updated ") + display_time + " UTC"
+    exact_update = ("更新于 " if chinese else "Updated ") + timestamp + " UTC"
+    note = (f"{exact_update} · 官方索引每日累计包下载（非安装／用户），缓存可能延迟" if chinese else
+            f"{exact_update} · Official index, daily cumulative package downloads (not installs/users); cache may lag.")
     decreases = {i for i in range(1, len(history)) if history[i]["downloads"] < history[i - 1]["downloads"]}
-    markers = []
-    labels = []
-    for i in sorted({0, len(points) - 1} | decreases):
-        x, y = points[i].split(",")
-        marker = "correction" if i in decreases else "dot"
-        markers.append(f'<circle class="{marker}" cx="{x}" cy="{y}" r="4" stroke-width="1.5"/>')
-        if len(points) > 1 and i in (0, len(points) - 1):
-            # Endpoints are at opposite horizontal edges; label no intermediate points.
-            offset, anchor = (8, "start") if i == 0 else (-8, "end")
-            label_y = float(y) - 9 if float(y) >= 84 else float(y) + 17
-            labels.append(f'<text class="label" x="{float(x) + offset:.2f}" y="{label_y:.2f}" text-anchor="{anchor}">{history[i]["downloads"]:,}</text>')
-    correction_note = ""
     if decreases:
-        note = "来源数据下调（保留实测值）" if chinese else "Source-reported decrease (actual counts retained)"
-        correction_note = f'<text class="label" x="316" y="205" text-anchor="middle">{note}</text>'
-    # A date-only historical observation has no recoverable time of day.
-    dates = (f'<text x="{left}" y="190">{first_date}</text>'
-             + (f'<text x="576" y="190" text-anchor="end">{last_date}</text>'
-                if first_date != last_date else ""))
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="632" height="212" viewBox="0 0 632 212" role="img" aria-labelledby="title desc">
+        note += " · 来源数据下调" if chinese else " · Source-reported decrease"
+        updated += " · 数据下调" if chinese else " · Source correction"
+    grid = "".join(
+        f'<line class="grid" x1="{left}" y1="{y_at(count):.6f}" x2="{right}" y2="{y_at(count):.6f}"/>'
+        f'<text class="tick" x="{left - 12}" y="{y_at(count) + 4:.6f}" text-anchor="end">{axis_number(count)}</text>'
+        for count in range(0, ceiling + 1, step)
+    )
+    # At most six ticks over the actual span. Dates between observations are
+    # axis labels only, not additional samples.
+    number_of_ticks = min(5 if days > 365 else 6, days)
+    offsets = [round(i * (days - 1) / max(1, number_of_ticks - 1)) for i in range(number_of_ticks)]
+    date_format = "%Y/%m/%d" if days > 365 else "%m/%d"
+    dates = "".join(
+        f'<text class="tick date" x="{x_at(base + timedelta(days=offset)):.6f}" y="{bottom + 24}" text-anchor="middle">'
+        f'{(base + timedelta(days=offset)).strftime(date_format)}</text>'
+        for offset in offsets
+    )
+    markers = []
+    for i, (x, y) in enumerate(points):
+        marker = "correction" if i in decreases else "dot"
+        markers.append(f'<circle class="{marker}" cx="{x:.6f}" cy="{y:.6f}" r="{4 if i == len(points)-1 else 2.75}"/>')
+    final_x, final_y = points[-1]
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="632" height="340" viewBox="0 0 632 340" role="img" aria-labelledby="title desc">
   <title id="title">OpenIDEA · {title}</title>
-  <desc id="desc">{title}: {latest["downloads"]:,} · {last_date}</desc>
+  <desc id="desc">{title}: {value} · {last_date} · {note}</desc>
   <style>
-    .bg {{ fill:#ffffff; stroke:#d0d7de }} .label {{ fill:#57606a; font-family:sans-serif; font-size:12px }}
-    .value {{ fill:#24292f; font-family:sans-serif; font-size:22px; font-weight:bold }} .line {{ stroke:#0969da }}
-    .grid {{ stroke:#d8dee4 }} .dot {{ fill:#0969da; stroke:#ffffff }}
-    .correction {{ fill:#bc4c00; stroke:#ffffff }}
-    @media (prefers-color-scheme:dark) {{
-      .bg {{ fill:#161b22; stroke:#30363d }} .label {{ fill:#9da7b3 }}
-      .value {{ fill:#e6edf3 }} .line {{ stroke:#58a6ff }}
-      .grid {{ stroke:#30363d }} .dot {{ fill:#58a6ff; stroke:#161b22 }}
-      .correction {{ fill:#f0883e; stroke:#161b22 }}
+    text {{font-family:system-ui,sans-serif}}
+    .heading {{fill:#24292f;font-size:15px;font-weight:600}}
+    .tick {{fill:#57606a;font-size:12px}} .meta {{fill:#6e7781;font-size:11px}}
+    .value {{fill:#0969da;font-weight:600;font-size:{font_size}px}}
+    .grid {{stroke:#eaeef2;stroke-width:1}} .axis {{stroke:#b1bac4;stroke-width:1}}
+    .series {{stroke:#0969da;stroke-width:2.4;fill:none;stroke-linecap:round;stroke-linejoin:round}}
+    .dot {{fill:#0969da;stroke:#fff;stroke-width:1.6}} .correction {{fill:#bc4c00;stroke:#fff;stroke-width:1.6}}
+    @media(prefers-color-scheme:dark) {{
+      .heading {{fill:#e6edf3}} .tick,.meta {{fill:#8b949e}}
+      .grid {{stroke:#21262d}} .axis {{stroke:#484f58}} .value {{fill:#58a6ff}}
+      .series {{stroke:#58a6ff}} .dot {{fill:#58a6ff;stroke:#0d1117}}
+      .correction {{fill:#f0883e;stroke:#0d1117}}
     }}
   </style>
-  <rect class="bg" x="0.5" y="0.5" width="631" height="211" rx="8"/>
-  <g class="label">
-    <text x="24" y="26">{title}</text>
-    <text x="608" y="26" text-anchor="end">{updated}</text>
-    <text x="{left - 12}" y="66" text-anchor="end">{ceiling:,}</text>
-    <text x="{left - 12}" y="172" text-anchor="end">0</text>
-    {dates}
-    <text x="316" y="190" text-anchor="middle">UTC</text>
-  </g>
-  <text class="value" x="24" y="50">{latest["downloads"]:,}</text>
-  <path class="grid" d="M{left} 62H576 M{left} 168H576" fill="none"/>
-  <polyline class="line" points="{' '.join(points)}" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text class="heading" x="{left}" y="26">{title}</text><text class="meta" x="{right}" y="26" text-anchor="end">{updated}</text>
+  {grid}
+  <path class="axis" d="M{left} {top}V{bottom}H{right}" fill="none"/>{dates}
+  <path class="series" d="{smooth_path(points)}"/>
   {" ".join(markers)}
-  {" ".join(labels)}
-  {correction_note}
+  <text class="value" x="{final_x + 9:.6f}" y="{final_y - 10:.6f}">{value}</text>
 </svg>
 '''
 
@@ -199,10 +276,14 @@ def update(directory, now=None):
     point = snapshot(*fetch_index(), now)
     if history:
         previous = history[-1]
-        if point_time(point["as_of"]) < point_time(previous["as_of"]):
+        point_timestamp = point_time(point["as_of"])
+        previous_timestamp = point_time(previous["as_of"])
+        if point_timestamp < previous_timestamp:
             return False
-        if point["as_of"] == previous["as_of"]:
-            if any(point[key] != previous[key] for key in ("downloads", "version", "source")):
+        if point_timestamp == previous_timestamp:
+            # Two official release-index URLs may refer to the same snapshot.
+            # Preserve the original source; the catalog's date is not an exact time.
+            if previous["source"] == CATALOG or any(point[key] != previous[key] for key in ("downloads", "version")):
                 raise ValueError("Conflicting data for the same marketplace snapshot")
             return False
     history.append(point)
