@@ -14,7 +14,8 @@ from urllib.request import Request, urlopen
 PLUGIN_ID = "exitna.wechat-miniprogram"
 INDEX = "https://github.com/l0ng-ai/openidea/releases/latest/download/plugins-index.json"
 CATALOG = "https://raw.githubusercontent.com/l0ng-ai/openidea/dc919e5b541399939859d1ef06b55abd9f38e0d5/docs/snippets/plugin-catalog.jsx"
-FIELDS = ("as_of", "observed_at", "downloads", "version", "source")
+LEGACY_FIELDS = ("as_of", "observed_at", "downloads", "version", "source")
+FIELDS = ("day", *LEGACY_FIELDS)
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 HISTORICAL_INDEX = re.compile(r"https://github\.com/l0ng-ai/openidea/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/plugins-index\.json")
 MAX_INDEX_BYTES = 32 * 1024 * 1024
@@ -43,6 +44,9 @@ def point_time(value):
 
 
 def snapshot(data, last_modified, now):
+    if now.tzinfo is None:
+        raise ValueError("Expected timezone-aware collection time")
+    now = now.astimezone(timezone.utc)
     index = json.loads(data)
     if not isinstance(index, dict) or not isinstance(index.get("plugins"), list):
         raise ValueError("Invalid marketplace index")
@@ -70,6 +74,7 @@ def snapshot(data, last_modified, now):
     if as_of > now:
         raise ValueError("Marketplace snapshot is in the future")
     return {
+        "day": now.date().isoformat(),
         "as_of": as_of.isoformat(),
         "observed_at": now.isoformat(timespec="seconds"),
         "downloads": latest["downloads"],
@@ -83,8 +88,10 @@ def load_history(path):
         return []
     with path.open(newline="", encoding="utf-8") as file:
         rows = csv.DictReader(file, strict=True)
-        if tuple(rows.fieldnames or ()) != FIELDS:
+        columns = tuple(rows.fieldnames or ())
+        if columns not in (FIELDS, LEGACY_FIELDS):
             raise ValueError("Invalid download history columns")
+        legacy = columns == LEGACY_FIELDS
         history = []
         for row in rows:
             if None in row or any(v is None for v in row.values()):
@@ -100,12 +107,33 @@ def load_history(path):
                 raise ValueError("Invalid download history count")
             row["downloads"] = int(row["downloads"])
             as_of = point_time(row["as_of"])
-            if row["downloads"] > 10**12 or utc_time(row["observed_at"]) < as_of:
+            observed = utc_time(row["observed_at"])
+            if row["downloads"] > 10**12 or observed < as_of:
                 raise ValueError("Invalid download history metadata")
-            if history and as_of <= point_time(history[-1]["as_of"]):
-                raise ValueError("Download history snapshots must increase")
+            if legacy:
+                # Historic official source dates can predate the day they were backfilled.
+                row["day"] = as_of.date().isoformat()
+            day = date.fromisoformat(row["day"])
+            if row["day"] != day.isoformat() or day not in (as_of.date(), observed.date()):
+                raise ValueError("Invalid download history day")
+            if history:
+                previous = history[-1]
+                previous_time = point_time(previous["as_of"])
+                same_source_time = as_of == previous_time and row["source"] != CATALOG and previous["source"] != CATALOG
+                exact_after_date = as_of == previous_time and previous["source"] == CATALOG and row["source"] != CATALOG
+                if (row["day"] < previous["day"] or
+                    (not legacy and row["day"] == previous["day"]) or as_of < previous_time or
+                    (as_of == previous_time and not exact_after_date and
+                     (legacy or not same_source_time or any(row[key] != previous[key] for key in ("downloads", "version"))))):
+                    raise ValueError("Download history days or source observations out of order")
             history.append(row)
         return history
+
+
+def daily_history(history):
+    # Existing rows are validated in chronological order. Keep only the last
+    # source observation per day; earlier raw rows remain in Git history.
+    return list({row["day"]: row for row in history}.values())
 
 
 def history_csv(history):
@@ -162,17 +190,13 @@ def smooth_path(points):
 
 
 def chart(history, chinese=False):
-    # A precise index supersedes date-only chart points on the same UTC date;
-    # both observations remain in CSV, so no intraday order is fabricated.
-    precise_dates = {point_time(row["as_of"]).date() for row in history if len(row["as_of"]) != 10}
-    history = [row for row in history if len(row["as_of"]) != 10 or point_time(row["as_of"]).date() not in precise_dates]
+    history = daily_history(history)
     title = "累计下载次数" if chinese else "Cumulative downloads"
     latest = history[-1]
-    start, end = point_time(history[0]["as_of"]), point_time(latest["as_of"])
-    first_date, last_date = start.date(), end.date()
-    base = datetime.combine(first_date, datetime.min.time(), timezone.utc)
+    end = point_time(latest["as_of"])
+    first_date, last_date = date.fromisoformat(history[0]["day"]), date.fromisoformat(latest["day"])
     days = (last_date - first_date).days + 1
-    duration = days * 86400
+    duration = max(1, days - 1)
     maximum = max(1, max(row["downloads"] for row in history))
     rough = max(1, maximum / 4)
     magnitude = 10 ** math.floor(math.log10(rough))
@@ -185,7 +209,7 @@ def chart(history, chinese=False):
     right = min(right, 620 - 9 - math.ceil(font_size * .60 * len(value)))
 
     def x_at(when):
-        return left + (right - left) * (when - base).total_seconds() / duration
+        return left + (right - left) * (when - first_date).days / duration
 
     def y_at(count):
         return bottom - (bottom - top) * count / ceiling
@@ -196,13 +220,17 @@ def chart(history, chinese=False):
                 return f"{count / scale:g}{unit}"
         return str(count)
 
-    points = [(x_at(point_time(row["as_of"])), y_at(row["downloads"])) for row in history]
+    points = [(x_at(date.fromisoformat(row["day"])), y_at(row["downloads"])) for row in history]
     timestamp = latest["as_of"] if len(latest["as_of"]) == 10 else end.strftime("%Y-%m-%d %H:%M:%S")
-    display_time = last_date.strftime("%m-%d") if len(latest["as_of"]) == 10 else end.strftime("%m-%d %H:%M")
-    updated = ("更新 " if chinese else "Updated ") + display_time + " UTC"
-    exact_update = ("更新于 " if chinese else "Updated ") + timestamp + " UTC"
-    note = (f"{exact_update} · 官方索引每日累计包下载（非安装／用户），缓存可能延迟" if chinese else
-            f"{exact_update} · Official index, daily cumulative package downloads (not installs/users); cache may lag.")
+    display_time = end.strftime("%m-%d") if len(latest["as_of"]) == 10 else end.strftime("%m-%d %H:%M")
+    observed = utc_time(latest["observed_at"])
+    updated = ("来源 " if chinese else "Source ") + display_time + " UTC"
+    if observed.date() != end.date():
+        updated += (" · 采集 " if chinese else " · Collected ") + observed.strftime("%m-%d")
+    exact_update = ("来源 " if chinese else "Source ") + timestamp + " UTC"
+    exact_observed = ("采集 " if chinese else "Collected ") + observed.strftime("%Y-%m-%d %H:%M:%S UTC")
+    note = (f"{exact_update} · {exact_observed} · UTC每日最新累计包下载（非安装／用户），缺日无采样" if chinese else
+            f"{exact_update} · {exact_observed} · Latest cumulative package downloads per UTC day (not installs/users); missing days have no sample.")
     decreases = {i for i in range(1, len(history)) if history[i]["downloads"] < history[i - 1]["downloads"]}
     if decreases:
         note += " · 来源数据下调" if chinese else " · Source-reported decrease"
@@ -218,8 +246,8 @@ def chart(history, chinese=False):
     offsets = [round(i * (days - 1) / max(1, number_of_ticks - 1)) for i in range(number_of_ticks)]
     date_format = "%Y/%m/%d" if days > 365 else "%m/%d"
     dates = "".join(
-        f'<text class="tick date" x="{x_at(base + timedelta(days=offset)):.6f}" y="{bottom + 24}" text-anchor="middle">'
-        f'{(base + timedelta(days=offset)).strftime(date_format)}</text>'
+        f'<text class="tick date" x="{x_at(first_date + timedelta(days=offset)):.6f}" y="{bottom + 24}" text-anchor="middle">'
+        f'{(first_date + timedelta(days=offset)).strftime(date_format)}</text>'
         for offset in offsets
     )
     markers = []
@@ -266,27 +294,42 @@ def save(path, content):
 
 
 def update(directory, now=None):
-    now = now or datetime.now(timezone.utc)
     history_path = directory / "downloads.csv"
     image_path = directory / "downloads.svg"
     chinese_path = directory / "downloads.zh-CN.svg"
     if any(path.is_symlink() for path in (history_path, image_path, chinese_path)):
         raise ValueError("Unexpected data file symlink")
     history = load_history(history_path)
-    point = snapshot(*fetch_index(), now)
-    if history:
-        previous = history[-1]
+    data, last_modified = fetch_index()
+    # Timestamp successful collection after the response, not the scheduled start.
+    point = snapshot(data, last_modified, now or datetime.now(timezone.utc))
+    daily = daily_history(history)
+    if daily:
+        previous = daily[-1]
         point_timestamp = point_time(point["as_of"])
         previous_timestamp = point_time(previous["as_of"])
-        if point_timestamp < previous_timestamp:
+        if point["day"] < previous["day"] or point_timestamp < previous_timestamp:
             return False
-        if point_timestamp == previous_timestamp:
-            # Two official release-index URLs may refer to the same snapshot.
-            # Preserve the original source; the catalog's date is not an exact time.
-            if previous["source"] == CATALOG or any(point[key] != previous[key] for key in ("downloads", "version")):
+        if point_timestamp == previous_timestamp and previous["source"] != CATALOG:
+            if any(point[key] != previous[key] for key in ("downloads", "version")):
                 raise ValueError("Conflicting data for the same marketplace snapshot")
-            return False
-    history.append(point)
+            if point["day"] == previous["day"]:
+                if utc_time(point["observed_at"]) <= utc_time(previous["observed_at"]):
+                    point = previous
+                else:
+                    # Preserve the originally verified source when its contents have not changed.
+                    point = {**previous, "observed_at": point["observed_at"]}
+        if point["day"] == previous["day"]:
+            if utc_time(point["observed_at"]) < utc_time(previous["observed_at"]):
+                return False
+            daily[-1] = point
+        else:
+            daily.append(point)
+    else:
+        daily.append(point)
+    if daily == history and history_path.read_text(encoding="utf-8").startswith(",".join(FIELDS) + "\n"):
+        return False
+    history = daily
     csv_text, svg_text, chinese_text = history_csv(history), chart(history), chart(history, chinese=True)
     save(history_path, csv_text)
     save(image_path, svg_text)

@@ -1,8 +1,9 @@
+import csv
 import importlib.util
 import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -26,9 +27,9 @@ class MarketplaceTests(unittest.TestCase):
         self.module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.module)
 
-    def update(self, payload, header=HEADER):
+    def update(self, payload, header=HEADER, now=NOW):
         with patch.object(self.module, "fetch_index", return_value=(payload, header)):
-            return self.module.update(self.directory, NOW)
+            return self.module.update(self.directory, now)
 
     def snapshot(self):
         return {p.name: p.read_bytes() for p in self.directory.iterdir()}
@@ -44,19 +45,128 @@ class MarketplaceTests(unittest.TestCase):
         self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg")
         self.assertIn("累计下载次数", before["downloads.zh-CN.svg"].decode())
         self.assertIn(b"Cumulative downloads", before["downloads.svg"])
-        self.assertIn(b"Updated 2027-01-02 04:00:00 UTC", before["downloads.svg"])
+        self.assertIn(b"Source 2027-01-02 04:00:00 UTC", before["downloads.svg"])
         ET.fromstring(before["downloads.zh-CN.svg"])
 
-    def test_real_reduction_and_same_day_new_snapshot_are_retained(self):
+    def test_same_day_latest_replaces_even_when_count_decreases(self):
+        self.assertTrue(self.update(response()))
+        self.assertTrue(self.update(response(330), "Sat, 02 Jan 2027 05:00:00 GMT"))
+        history = self.module.load_history(self.directory / "downloads.csv")
+        self.assertEqual([row["downloads"] for row in history], [330])
+        self.assertEqual(history[0]["as_of"], "2027-01-02T05:00:00+00:00")
+        before = self.snapshot()
+        self.assertFalse(self.update(response(340)))  # Older source arrives late.
+        self.assertEqual(before, self.snapshot())
+
+    def test_cross_day_reduction_retained_and_marked(self):
         self.update(response())
-        self.update(response(330), "Sat, 02 Jan 2027 05:00:00 GMT")
+        self.update(response(330), "Sun, 03 Jan 2027 00:00:00 GMT", NOW + timedelta(days=1))
         history = self.module.load_history(self.directory / "downloads.csv")
         self.assertEqual([row["downloads"] for row in history], [332, 330])
-        self.assertIn(b"330", self.snapshot()["downloads.svg"])
         self.assertIn(b"Source-reported decrease", self.snapshot()["downloads.svg"])
         self.assertIn("来源数据下调", self.snapshot()["downloads.zh-CN.svg"].decode())
+
+    def test_duplicate_cached_source_across_midnight_creates_real_flat_day(self):
+        self.update(response())
+        self.assertTrue(self.update(response(), now=NOW + timedelta(days=1)))
+        history = self.module.load_history(self.directory / "downloads.csv")
+        self.assertEqual([r["day"] for r in history], ["2027-01-02","2027-01-03"])
+        self.assertEqual([r["as_of"] for r in history], ["2027-01-02T04:00:00+00:00"]*2)
+        self.assertEqual([r["downloads"] for r in history], [332,332])
+        self.assertEqual(history[-1]["observed_at"], (NOW+timedelta(days=1)).isoformat())
+        before=self.snapshot()
+        self.assertFalse(self.update(response(), now=NOW+timedelta(days=1)))
+        self.assertEqual(self.snapshot(),before)
+        self.assertTrue(self.update(response(), now=NOW+timedelta(days=1,hours=6)))
+        self.assertEqual(len(self.module.load_history(self.directory/"downloads.csv")),2)
+        self.assertEqual(self.module.load_history(self.directory/"downloads.csv")[-1]["observed_at"],
+                         (NOW+timedelta(days=1,hours=6)).isoformat())
+
+    def test_cross_midnight_late_source_and_missing_day(self):
+        late = datetime(2027, 1, 3, 0, 2, tzinfo=timezone.utc)
+        self.update(response(330), "Sat, 02 Jan 2027 23:59:00 GMT", late)
+        history = self.module.load_history(self.directory / "downloads.csv")
+        self.assertEqual(history[0]["day"], "2027-01-03")
+        self.assertEqual(history[0]["as_of"], "2027-01-02T23:59:00+00:00")
+        self.assertEqual(history[0]["observed_at"], "2027-01-03T00:02:00+00:00")
+        self.assertIn(b"Collected 01-03", self.snapshot()["downloads.svg"])
+        self.update(response(330), "Tue, 05 Jan 2027 00:00:00 GMT", late + timedelta(days=2))
+        history = self.module.load_history(self.directory / "downloads.csv")
+        self.assertEqual([r["day"] for r in history], ["2027-01-03","2027-01-05"])
+        self.assertEqual([r["downloads"] for r in history], [330,330])
         root = ET.fromstring(self.snapshot()["downloads.svg"])
-        self.assertEqual([c.get("class") for c in root.findall(".//{http://www.w3.org/2000/svg}circle")], ["dot", "correction"])
+        ns={"svg":"http://www.w3.org/2000/svg"}
+        self.assertEqual(len(root.findall(".//svg:circle",ns)),2)
+        dates = root.findall(".//svg:text[@class='tick date']",ns)
+        self.assertEqual([d.text for d in dates], ["01/03","01/04","01/05"])
+        self.assertEqual(root.findall(".//svg:circle",ns)[0].get("cx"),dates[0].get("x"))
+        self.assertEqual(root.findall(".//svg:circle",ns)[1].get("cx"),dates[-1].get("x"))
+
+    def write_legacy(self, rows):
+        path = self.directory / "downloads.csv"
+        with path.open("w",newline="") as file:
+            writer = csv.DictWriter(file,fieldnames=self.module.LEGACY_FIELDS,extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_legacy_same_day_compaction_with_cached_snapshot(self):
+        self.update(response())
+        path = self.directory / "downloads.csv"
+        current = self.module.load_history(path)[0]
+        older = {**current,"as_of":"2027-01-02T01:00:00+00:00","downloads":300}
+        self.write_legacy([older,current])
+        self.assertTrue(self.update(response()))
+        self.assertEqual(self.module.load_history(path),[current])
+        before=self.snapshot()
+        self.assertFalse(self.update(response()))
+        self.assertEqual(self.snapshot(),before)
+
+    def test_actual_midnight_overrides_date_only_catalog(self):
+        historical = {"as_of":"2027-01-02","observed_at":NOW.isoformat(),
+                      "downloads":172,"version":"0.1.1","source":self.module.CATALOG}
+        self.write_legacy([historical])
+        self.assertTrue(self.update(response(175), "Sat, 02 Jan 2027 00:00:00 GMT"))
+        history=self.module.load_history(self.directory/"downloads.csv")
+        self.assertEqual([(r["day"],r["as_of"],r["downloads"]) for r in history],
+                         [("2027-01-02","2027-01-02T00:00:00+00:00",175)])
+
+    def test_stale_source_on_new_day_does_not_make_false_flat_point(self):
+        self.update(response())
+        before=self.snapshot()
+        self.assertFalse(self.update(response(300),"Fri, 01 Jan 2027 04:00:00 GMT",NOW+timedelta(days=1)))
+        self.assertEqual(self.snapshot(),before)
+
+    def test_collection_time_measured_after_fetch(self):
+        self.assertNotIn("day",self.module.LEGACY_FIELDS)
+        with patch.object(self.module,"fetch_index",return_value=(response(),"Sat, 02 Jan 2027 23:59:00 GMT")), \
+             patch.object(self.module,"datetime",wraps=datetime) as clock:
+            clock.now.return_value=datetime(2027,1,3,0,0,1,tzinfo=timezone.utc)
+            self.assertTrue(self.module.update(self.directory))
+        history=self.module.load_history(self.directory/"downloads.csv")
+        self.assertEqual(history[0]["day"],"2027-01-03")
+
+    def test_collection_day_is_utc_even_for_other_timezones(self):
+        local = datetime(2027,1,3,7,59,tzinfo=timezone(timedelta(hours=8)))
+        self.update(response(),"Sat, 02 Jan 2027 23:58:00 GMT",local)
+        history=self.module.load_history(self.directory/"downloads.csv")
+        self.assertEqual(history[0]["day"],"2027-01-02")
+        self.assertEqual(history[0]["observed_at"],"2027-01-02T23:59:00+00:00")
+
+    def test_malformed_daily_history_fails_closed(self):
+        self.update(response())
+        path=self.directory/"downloads.csv"
+        original=self.module.load_history(path)[0]
+        for rows in (
+            [original,original],
+            [{**original,"day":"2027-01-03"}],
+            [original,{**original,"day":"2027-01-03","observed_at":"2027-01-03T00:00:00+00:00","downloads":333}],
+            [original,{**original,"day":"2027-01-03","observed_at":"2027-01-03T00:00:00+00:00","as_of":"2027-01-02T03:00:00+00:00"}],
+        ):
+            path.write_text(self.module.history_csv(rows))
+            before=self.snapshot()
+            with self.assertRaises(ValueError):
+                self.update(response())
+            self.assertEqual(self.snapshot(),before)
 
     def test_invalid_response_does_not_modify_last_valid_chart_or_history(self):
         self.update(response())
@@ -135,10 +245,10 @@ class MarketplaceTests(unittest.TestCase):
              "version": "0.1.1", "source": historical_url},
         ]
         path = self.directory / "downloads.csv"
-        path.write_text(self.module.history_csv(rows))
+        self.write_legacy(rows)
         self.update(response())
         history = self.module.load_history(path)
-        self.assertEqual([entry["downloads"] for entry in history], [172, 175, 332])
+        self.assertEqual([entry["downloads"] for entry in history], [175, 332])
         root = ET.fromstring(self.snapshot()["downloads.svg"])
         labels = [e.text for e in root.findall(".//{http://www.w3.org/2000/svg}text")]
         self.assertNotIn("175", labels)
@@ -167,13 +277,13 @@ class MarketplaceTests(unittest.TestCase):
             {"source": self.module.CATALOG},
         ):
             with self.subTest(changes=changes):
-                path.write_text(self.module.history_csv([{**valid, **changes}]))
+                self.write_legacy([{**valid, **changes}])
                 with self.assertRaises(ValueError):
                     self.module.load_history(path)
 
     def test_minimal_chart_highlights_current_value_without_a_card_or_point_labels(self):
         self.update(response(250))
-        self.update(response(332), "Sat, 02 Jan 2027 05:00:00 GMT")
+        self.update(response(332), "Sun, 03 Jan 2027 05:00:00 GMT", NOW+timedelta(days=1))
         for filename in ("downloads.svg", "downloads.zh-CN.svg"):
             root = ET.fromstring(self.snapshot()[filename])
             ns = {"svg": "http://www.w3.org/2000/svg"}
@@ -190,7 +300,7 @@ class MarketplaceTests(unittest.TestCase):
             self.assertGreater(float(value.get("x")), float(marker.get("cx")))
             self.assertLess(abs(float(value.get("y")) - float(marker.get("cy"))), 12)
             self.assertFalse(any("Official index" in t or "官方索引" in t for t in labels))
-            self.assertTrue(any("01-02 05:00 UTC" in t for t in labels))
+            self.assertTrue(any("01-03 05:00 UTC" in t for t in labels))
             self.assertEqual(len(markers), 2)
             curve = root.find(".//svg:path[@class='series']", ns)
             self.assertIn("C", curve.get("d"))
@@ -221,8 +331,8 @@ class MarketplaceTests(unittest.TestCase):
 
     def test_long_span_and_extreme_counts_bound_ticks_and_label(self):
         history = [
-            {"as_of": "2020-01-01T00:00:00+00:00", "downloads": 0},
-            {"as_of": "2027-01-01T00:00:00+00:00", "downloads": 10**12},
+            {"day":"2020-01-01","as_of": "2020-01-01T00:00:00+00:00", "observed_at":"2020-01-01T00:00:00+00:00","downloads": 0},
+            {"day":"2027-01-01","as_of": "2027-01-01T00:00:00+00:00", "observed_at":"2027-01-01T00:00:00+00:00","downloads": 10**12},
         ]
         ns = {"svg": "http://www.w3.org/2000/svg"}
         root = ET.fromstring(self.module.chart(history))
