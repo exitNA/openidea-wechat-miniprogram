@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="632" height="212" viewBox="0 0 632 212" role="img" aria-labelledby="title desc">
   <title id="title">OpenIDEA · Cumulative marketplace downloads</title>
-  <desc id="desc">Cumulative marketplace downloads: 332 · 2027-01-01</desc>
+  <desc id="desc">Cumulative marketplace downloads: 336 · 2027-01-01</desc>
   <style>
     .bg { fill:#ffffff; stroke:#d0d7de } .label { fill:#57606a; font-family:sans-serif; font-size:12px }
     .value { fill:#24292f; font-family:sans-serif; font-size:22px; font-weight:bold } .line { stroke:#0969da }
@@ -16,16 +16,16 @@
   <rect class="bg" x="0.5" y="0.5" width="631" height="211" rx="8"/>
   <g class="label">
     <text x="24" y="26">Cumulative marketplace downloads</text>
-    <text x="608" y="26" text-anchor="end">Updated 2027-01-01 00:52:08 UTC</text>
-    <text x="44" y="66" text-anchor="end">332</text>
+    <text x="608" y="26" text-anchor="end">Updated 2027-01-01 04:28:54 UTC</text>
+    <text x="44" y="66" text-anchor="end">336</text>
     <text x="44" y="172" text-anchor="end">0</text>
     <text x="56" y="190">2026-12-29</text><text x="576" y="190" text-anchor="end">2027-01-01</text>
     <text x="316" y="190" text-anchor="middle">UTC</text>
   </g>
-  <text class="value" x="24" y="50">332</text>
+  <text class="value" x="24" y="50">336</text>
   <path class="grid" d="M56 62H576 M56 168H576" fill="none"/>
-  <polyline class="line" points="56.00,113.08 576.00,62.00" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle class="dot" cx="56.00" cy="113.08" r="4" stroke-width="1.5"/> <circle class="dot" cx="576.00" cy="62.00" r="4" stroke-width="1.5"/>
-  <text class="label" x="64.00" y="104.08" text-anchor="start">172</text> <text class="label" x="568.00" y="79.00" text-anchor="end">332</text>
+  <polyline class="line" points="56.00,113.74 551.44,63.26 576.00,62.00" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="dot" cx="56.00" cy="113.74" r="4" stroke-width="1.5"/> <circle class="dot" cx="576.00" cy="62.00" r="4" stroke-width="1.5"/>
+  <text class="label" x="64.00" y="104.74" text-anchor="start">172</text> <text class="label" x="568.00" y="79.00" text-anchor="end">336</text>
   
 </svg>
