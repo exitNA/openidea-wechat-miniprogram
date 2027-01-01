@@ -340,3 +340,262 @@ Page<State>({ data: { ...snapshot } });
         );
     }
 }
+
+#[test]
+fn component_observer_types_locate_only_own_fields() {
+    let src = r#"type Word={formattedStability?:number, detail:{value:string}}; Component({properties:{word:{type:Object,value:{}}}, observers:{word:function(word:Word){}}})"#;
+    for (expr, needle) in [
+        ("word.formattedStability", "formattedStability"),
+        ("word.detail.value", "value"),
+    ] {
+        let markup = format!("{{{{{expr}}}}}");
+        let hit = resolve(&markup, src, needle, false).unwrap();
+        assert_eq!(
+            hit.range.start,
+            text::position(src, src.find(needle).unwrap())
+        );
+    }
+    assert!(
+        resolve(
+            "{{word.formattedStrength}}",
+            src,
+            "formattedStrength",
+            false
+        )
+        .is_none()
+    );
+    let root = resolve("{{word}}", src, "word", false).unwrap();
+    assert_eq!(
+        root.range.start,
+        text::position(src, src.find("word:{").unwrap())
+    );
+    let direct = "Component({data:{word:{formattedStability:1}}})";
+    assert!(
+        resolve(
+            "{{word.formattedStability}}",
+            direct,
+            "formattedStability",
+            false
+        )
+        .is_some()
+    );
+}
+
+#[test]
+fn component_observer_types_reject_untrustworthy_bindings() {
+    let markup = "{{word.formattedStability}}";
+    for src in [
+        "type Word={formattedStability:number};Component({properties:{word:{type:String}},observers:{word:function(word:Word){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object}},observers:{'word,other':function(word:Word){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object}},observers:{word:function(word:Word){},'word,other':function(word:Word){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object}},observers:{word:function(word:Word){},word:function(word:Word){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object}},observers:{word:function(word:Word,other:number){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object}},observers:{word:function(word:Word | Other){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object}},observers:{word:function(word:Word = {}){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object}},data:{word:{}},observers:{word:function(word:Word){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object}},observers:{word:function(word:Word){}(),}})",
+        "type Word={formattedStability:number};const Object=String;Component({properties:{word:{type:Object}},observers:{word:function(word:Word){}}})",
+        "type Word={formattedStability:number};function Component(o:any){} Component({properties:{word:{type:Object}},observers:{word:function(word:Word){}}})",
+        "import {Object} from './other';type Word={formattedStability:number};Component({properties:{word:{type:Object}},observers:{word:function(word:Word){}}})",
+        "type Word={formattedStability:number};Component({properties:{word:{type:Object,observer:other}},observers:{word:function(word:Word){}}})",
+    ] {
+        assert!(
+            resolve(markup, src, "formattedStability", false).is_none(),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn component_observer_alias_resolves_unique_project_declaration() {
+    let h = MockHost::install().with_capabilities(&["project.read"]);
+    h.add_file("mini/project.config.json", "{}");
+    h.add_file(
+        "mini/tsconfig.json",
+        r#"{"compilerOptions":{"baseUrl":".","paths":{"@typings/*":["./typings/*"]}}}"#,
+    );
+    h.add_file("mini/components/card/index.ts", r#"import type { ExtendedWord } from "@typings/word"; Component({properties:{word:{type:Object,value:{}}},observers:{word:function(word:ExtendedWord){}}})"#);
+    let declarations = r#"export interface ExtendedWord extends Omit<Partial<UserWordProgress>, "collocations" | "sentences">, Partial<WordDetail> { id?:number; formattedStability?:number; detail:{value:string} }"#;
+    h.add_file("mini/typings/word.d.ts", declarations);
+    let query = |field: &str| {
+        let markup = format!("{{{{word.{field}}}}}");
+        let doc = Document {
+            language: "wxml".into(),
+            path: "/project/mini/components/card/index.wxml".into(),
+            version: 1,
+            text: markup.clone(),
+        };
+        Wechat.definition(
+            &doc,
+            text::position(&markup, markup.rfind(field).unwrap() + 1),
+        )
+    };
+    let hits = query("formattedStability");
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].path, "/project/mini/typings/word.d.ts");
+    assert_eq!(
+        hits[0].range.start,
+        text::position(
+            declarations,
+            declarations.find("formattedStability").unwrap()
+        )
+    );
+    assert!(query("formattedStrength").is_empty());
+    h.add_file("mini/typings/word.ts", declarations);
+    assert!(query("formattedStability").is_empty());
+}
+
+#[test]
+fn component_alias_refuses_ambiguous_or_escaping_configurations() {
+    let h = MockHost::install().with_capabilities(&["project.read"]);
+    h.add_file("mini/project.config.json", "{}");
+    h.add_file("mini/components/card/index.ts", r#"import type { Word } from "@typings/word"; Component({properties:{word:{type:Object}},observers:{word(word:Word){}}})"#);
+    h.add_file(
+        "mini/typings/word.d.ts",
+        "export interface Word { score:number }",
+    );
+    h.add_file(
+        "outside/word.d.ts",
+        "export interface Word { score:number }",
+    );
+    let doc = Document {
+        language: "wxml".into(),
+        path: "/project/mini/components/card/index.wxml".into(),
+        version: 1,
+        text: "{{word.score}}".into(),
+    };
+    let query = || Wechat.definition(&doc, text::position(&doc.text, 8));
+    for config in [
+        r#"{"extends":"./base.json","compilerOptions":{"baseUrl":".","paths":{"@typings/*":["./typings/*"]}}}"#,
+        r#"{"compilerOptions":{"baseUrl":"..","paths":{"@typings/*":["./outside/*"]}}}"#,
+        r#"{"compilerOptions":{"baseUrl":".","paths":{"@typings/*":["../outside/*"]}}}"#,
+        r#"{"compilerOptions":{"baseUrl":".","paths":{"@typings/*":["./typings/*","./other/*"]}}}"#,
+        r#"{"compilerOptions":{"baseUrl":".","paths":{"@typings/*":["./typings/*"],"@typings/word":["./typings/word"]}}}"#,
+        r#"{"compilerOptions":{"baseUrl":".","paths":{"@typings/*":["./typings/*"],"@typings/*":["./typings/*"]}}}"#,
+        r#"{"compilerOptions":{"baseUrl":".","moduleSuffixes":[".ios",""],"paths":{"@typings/*":["./typings/*"]}}}"#,
+    ] {
+        h.add_file("mini/tsconfig.json", config);
+        assert!(query().is_empty(), "{config}");
+    }
+    h.add_file(
+        "mini/tsconfig.json",
+        r#"{"compilerOptions":{"baseUrl":".","paths":{"@typings/*":["./typings/*"]}}}"#,
+    );
+    assert_eq!(query().len(), 1);
+    h.add_file(
+        "mini/components/tsconfig.json",
+        r#"{"compilerOptions":{"baseUrl":".","paths":{"@typings/*":["./other/*"]}}}"#,
+    );
+    assert!(query().is_empty());
+}
+
+#[test]
+fn component_asserted_data_resolves_declared_own_members() {
+    let src = r#"type Base={inherited:string}; type View=Base & { displayPhoneticUk?:string; detail:{score:number}; actual:number }; Component({data:{processedWord:{actual:1} as View},properties:{word:{type:Object}},observers:{word:function(word:Base){}}})"#;
+    for (expr, needle, target) in [
+        (
+            "processedWord.displayPhoneticUk || word.inherited || ''",
+            "displayPhoneticUk",
+            "displayPhoneticUk?:",
+        ),
+        ("processedWord.detail.score", "score", "score:number"),
+        ("processedWord.actual", "actual", "actual:1"),
+        ("processedWord", "processedWord", "processedWord:"),
+        ("word.inherited", "inherited", "inherited:string"),
+    ] {
+        let markup = format!("{{{{{expr}}}}}");
+        let hit = resolve(&markup, src, needle, false).unwrap_or_else(|| panic!("missing {expr}"));
+        assert_eq!(
+            hit.range.start,
+            text::position(src, src.find(target).unwrap()),
+            "{expr}"
+        );
+    }
+    for field in ["inherited", "missing"] {
+        assert!(resolve(&format!("{{{{processedWord.{field}}}}}"), src, field, false).is_none());
+    }
+    let plain = "type View={score:number};Component({data:{value:{} as View}})";
+    assert!(resolve("{{value.score}}", plain, "score", false).is_some());
+}
+
+#[test]
+fn component_asserted_data_rejects_non_contracts() {
+    for src in [
+        "type View={score:number}|{other:number};Component({data:{value:{} as View}})",
+        "type View={score:number}&{other:number};Component({data:{value:{} as View}})",
+        "type View=Base & {score:number} & Other;Component({data:{value:{} as View}})",
+        "type Base={score:string};type View=Base & {score:number};Component({data:{value:{} as View}})",
+        "type View=Base & {score:number;score:string};Component({data:{value:{} as View}})",
+        "type View={score:number};type View={score:string};Component({data:{value:{} as View}})",
+        "type View={score:number};Component({data:{value:{} as View | Other}})",
+        "type View={score:number};Component({data:{value:{} as View as Other}})",
+        "type View={score:number};Component({data:{value:getData() as View}})",
+        "type View={score:number};Component({data:{value:{...runtime} as View}})",
+        "type View={score:number};Component({data:{value:{[key]:0} as View}})",
+        "type View={score:number};Component({data:{value:{} as View,value:{}}})",
+        "type View={score:number};Component({data:{value:{} as View},properties:{value:Object}})",
+        "type View={score:number};const Component=notNative;Component({data:{value:{} as View}})",
+        "type View={score:number};Page({data:{value:{} as View}})",
+    ] {
+        assert!(
+            resolve("{{value.score}}", src, "score", false).is_none(),
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn static_collection_with_empty_fallback_is_a_reference() {
+    let src = "type View={definitions:number[]}; Component({data:{processedWord:{} as View}})";
+    let markup = r#"<view wx:for="{{processedWord.definitions || []}}" wx:key="index"/>"#;
+    let hit = resolve(markup, src, "definitions", false).unwrap();
+    assert_eq!(
+        hit.range.start,
+        text::position(src, src.find("definitions:").unwrap())
+    );
+    for expr in [
+        "processedWord.definitions[0]",
+        "processedWord.definitions || [item]",
+        "processedWord.definitions || [] || other",
+        "processedWord.definitions || items[key] || []",
+    ] {
+        assert!(
+            resolve(&format!("{{{{{expr}}}}}"), src, "definitions", false).is_none(),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn component_intersection_requires_provably_unambiguous_local_base() {
+    let mut ambiguous_hits = Vec::new();
+    for base in [
+        "type Base={other:number}&{value:number};",
+        "type Base={[key:string]:number};",
+        "interface Parent{value:number} interface Base extends Parent{other:number}",
+        "",
+        "import type {Base} from './base'; type Base={other:number};",
+        "interface Base{[key]():number}",
+    ] {
+        let src = format!(
+            "{base} type View=Base & {{value:string}}; Component({{data:{{view:{{}} as View}}}})"
+        );
+        if resolve("{{view.value}}", &src, "value", false).is_some() {
+            ambiguous_hits.push(base);
+        }
+    }
+    assert!(ambiguous_hits.is_empty(), "{ambiguous_hits:?}");
+    for base in [
+        "type Base={other:number};",
+        "interface Base{other:number}",
+        "import type {Base} from './base';",
+    ] {
+        let src = format!(
+            "{base} type View=Base & {{value:string}}; Component({{data:{{view:{{}} as View}}}})"
+        );
+        assert!(
+            resolve("{{view.value}}", &src, "value", false).is_some(),
+            "{base}"
+        );
+    }
+}

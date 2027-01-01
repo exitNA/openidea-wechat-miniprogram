@@ -4,7 +4,7 @@ use serde::{
     Deserialize, Deserializer,
     de::{Error, MapAccess, Visitor},
 };
-use std::{collections::BTreeMap, fmt};
+use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
 // Derive rejects duplicate top-level fields. Reject duplicate component names
 // too, instead of letting the last entry silently replace an earlier target.
@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, fmt};
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct Config {
     pub miniprogram_root: String,
-    #[serde(deserialize_with = "components")]
+    #[serde(deserialize_with = "unique_map")]
     pub using_components: BTreeMap<String, String>,
 }
 impl Config {
@@ -29,24 +29,134 @@ impl Config {
         }
     }
 }
-fn components<'de, D: Deserializer<'de>>(de: D) -> Result<BTreeMap<String, String>, D::Error> {
-    struct Unique;
-    impl<'de> Visitor<'de> for Unique {
-        type Value = BTreeMap<String, String>;
+fn unique_map<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
+    de: D,
+) -> Result<BTreeMap<String, V>, D::Error> {
+    struct Unique<V>(PhantomData<V>);
+    impl<'de, V: Deserialize<'de>> Visitor<'de> for Unique<V> {
+        type Value = BTreeMap<String, V>;
         fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str("component paths")
+            f.write_str("unique path mappings")
         }
         fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
             let mut paths = BTreeMap::new();
             while let Some((name, path)) = map.next_entry()? {
                 if paths.insert(name, path).is_some() {
-                    return Err(A::Error::custom("duplicate component"));
+                    return Err(A::Error::custom("duplicate path mapping"));
                 }
             }
             Ok(paths)
         }
     }
-    de.deserialize_map(Unique)
+    de.deserialize_map(Unique(PhantomData))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TypeScriptConfig {
+    compiler_options: TypeScriptOptions,
+    extends: Option<serde_json::Value>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TypeScriptOptions {
+    base_url: String,
+    #[serde(deserialize_with = "unique_map")]
+    paths: BTreeMap<String, Vec<String>>,
+    module_suffixes: Option<Vec<String>>,
+    root_dirs: Option<Vec<String>>,
+}
+
+fn simple_path(path: &str) -> bool {
+    path.split('/').all(|part| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+    })
+}
+
+// Only the app's explicit, non-inherited tsconfig and one simple alias mapping.
+// No package/directory resolver or alternative path search.
+pub(super) fn type_alias(
+    project: &Project,
+    app: &str,
+    parent: &str,
+    module: &str,
+) -> Option<String> {
+    let name = module.strip_prefix('@')?;
+    if !simple_path(name.strip_prefix('/').unwrap_or(name)) {
+        return None;
+    }
+    // A closer tsconfig can change the module binding. This limited resolver
+    // does not interpret nested configurations, so do not fall back through one.
+    let mut dir = parent;
+    for _ in 0..16 {
+        if dir.is_empty() {
+            break;
+        }
+        match project.stat(&format!("{app}{dir}/tsconfig.json")) {
+            Err(openidea_plugin::Error::NotFound(_)) => {}
+            _ => return None,
+        }
+        dir = dir.rsplit_once('/').map_or("", |p| p.0);
+    }
+    if !dir.is_empty() {
+        return None;
+    }
+    let raw = read(project, &format!("{app}tsconfig.json"))??;
+    let config: TypeScriptConfig = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
+    let options = config.compiler_options;
+    if config.extends.is_some()
+        || options.base_url != "."
+        || options.module_suffixes.is_some()
+        || options.root_dirs.is_some()
+    {
+        return None;
+    }
+    let mut target = None;
+    for (alias, paths) in options.paths {
+        let tail = if let Some((prefix, suffix)) = alias.split_once('*') {
+            if suffix.contains('*') {
+                return None;
+            }
+            let Some(tail) = module
+                .strip_prefix(prefix)
+                .and_then(|rest| rest.strip_suffix(suffix))
+            else {
+                continue;
+            };
+            if !suffix.is_empty()
+                || !prefix.starts_with('@')
+                || !prefix.ends_with('/')
+                || !simple_path(tail)
+            {
+                return None;
+            }
+            Some(tail)
+        } else if alias == module {
+            None
+        } else {
+            continue;
+        };
+        let [path] = paths.as_slice() else {
+            return None;
+        };
+        let path = path.strip_prefix("./").unwrap_or(path);
+        let file = if let Some(tail) = tail {
+            let prefix = path.strip_suffix("*")?;
+            if !prefix.is_empty() && !prefix.ends_with('/') {
+                return None;
+            }
+            format!("{prefix}{tail}")
+        } else {
+            path.to_owned()
+        };
+        if !simple_path(&file) || target.replace(super::join(app, "", &file)?).is_some() {
+            return None;
+        }
+    }
+    target
 }
 
 // Select the closest project config, bounding both host calls and directory

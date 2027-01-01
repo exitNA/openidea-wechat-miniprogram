@@ -12,7 +12,7 @@ fn tokens(css: &str) -> Option<Vec<(usize, &str)>> {
         }
         rest = &rest[c.len_utf8()..];
         match c {
-            c if c.is_whitespace() => continue,
+            ' ' | '\t' | '\r' | '\n' | '\u{000c}' => continue,
             '\'' | '"' => {
                 let mut chars = rest.chars();
                 loop {
@@ -38,7 +38,9 @@ fn tokens(css: &str) -> Option<Vec<(usize, &str)>> {
     Some(out)
 }
 fn name(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, '-' | '_')
+    // CSS names include every non-ASCII code point, including combining
+    // marks and emoji. Do not resolve a prefix of such an identifier.
+    c.is_ascii_alphanumeric() || !c.is_ascii() || matches!(c, '-' | '_')
 }
 
 pub(super) fn import(css: &str, cursor: usize) -> Option<&str> {

@@ -38,6 +38,7 @@ fn main() {
     )
     .unwrap();
     fs::create_dir_all(root.join("sub/mp")).unwrap();
+    fs::create_dir_all(root.join("typings")).unwrap();
     let other_js = "Page({data:{item:{name:1},name:3,row:1,ok:1}})";
     for (name, body) in [
         ("other.js", other_js),
@@ -63,9 +64,29 @@ fn main() {
         ("dynamic.wxml", ""),
         ("invoked.wxml", ""),
         ("duplicate.wxml", ""),
+        ("component-local.ts", "/*😀*/type Word={formattedStability?:number,detail:{score:number}}; Component({properties:{word:{type:Object,value:{}}},observers:{word:function(word:Word){}}})"),
+        ("component-alias.ts", "import type {ExtendedWord} from '@typings/word'; Component({properties:{word:{type:Object,value:{}}},observers:{word:function(word:ExtendedWord){}}})"),
+        ("component-data.ts", "/*😀*/type Base={inherited:number}; type View=Base & {displayPhoneticUk?:string; detail:{score:number}; definitions:number[]}; Component({data:{processedWord:{} as View}})"),
+        ("component-data-ambiguous.ts", "type Base={score:string}; type View=Base & {score:number}; Component({data:{processedWord:{} as View}})"),
+        ("component-data-base-composite.ts", "type Base={other:number}&{score:number}; type View=Base & {score:string}; Component({data:{processedWord:{} as View}})"),
+        ("component-data-base-index.ts", "type Base={[key:string]:number}; type View=Base & {score:string}; Component({data:{processedWord:{} as View}})"),
+        ("component-data-base-extends.ts", "interface Parent{score:number} interface Base extends Parent{other:number} type View=Base & {score:string}; Component({data:{processedWord:{} as View}})"),
+        ("component-data-base-unknown.ts", "type View=Base & {score:string}; Component({data:{processedWord:{} as View}})"),
+        ("component-data-base-import.ts", "import type {ExtendedWord} from '@typings/word'; type View=ExtendedWord & {score:string}; Component({data:{processedWord:{} as View}})"),
+        ("component-data-union.ts", "type View={score:number}|{other:number}; Component({data:{processedWord:{} as View}})"),
+        ("component-data-import.ts", "import type {ExtendedWord} from '@typings/word'; Component({data:{word:{} as ExtendedWord}})"),
+        ("component-ambiguous.ts", "import type {ExtendedWord} from '@typings/word'; Component({properties:{word:{type:Object}},observers:{word:function(word:ExtendedWord){},'word,mode':function(word:ExtendedWord){}}})"),
+        ("component-escape.ts", "import type {ExtendedWord} from '@escape/word'; Component({properties:{word:{type:Object}},observers:{word:function(word:ExtendedWord){}}})"),
+        ("component-symlink.ts", "import type {ExtendedWord} from '@typings/escape'; Component({properties:{word:{type:Object}},observers:{word:function(word:ExtendedWord){}}})"),
+        ("component-multiple.ts", "import type {ExtendedWord} from '@typings/multiple'; Component({properties:{word:{type:Object}},observers:{word:function(word:ExtendedWord){}}})"),
+        ("typings/word.d.ts", "/*😀*/export interface ExtendedWord extends Omit<Partial<UserWordProgress>, 'collocations' | 'sentences'>, Partial<WordDetail> {formattedStability?:number; detail:{score:number}}"),
+        ("typings/multiple.ts", "export interface ExtendedWord{formattedStability:number}"),
+        ("typings/multiple.d.ts", "export interface ExtendedWord{formattedStability:number}"),
+        ("literal-component.ts", "Component({data:{word:{formattedStability:1}}})"),
+        ("tsconfig.json", r#"{"compilerOptions":{"baseUrl":".","paths":{"@typings/*":["./typings/*"],"@escape/*":["../outside/*"]}}}"#),
         ("demo.ts", "Page({stale(){}})"),
         ("demo.wxml", ""),
-        ("demo.wxss", "@import './base.wxss'; .card{}"),
+        ("demo.wxss", "@import './base.wxss'; .card{} .a😀{} .a\u{0301}{} .foo{} .bar{}"),
         ("other.wxml", ""),
         ("forecast.svg", "<svg/>"),
         ("base.wxss", ".shared{}"),
@@ -86,6 +107,8 @@ fn main() {
     fs::write(beyond.path().join("escape.wxml"), "").unwrap();
     std::os::unix::fs::symlink(beyond.path().join("escape.wxml"), root.join("escape.wxml"))
         .unwrap();
+    fs::write(beyond.path().join("escape.d.ts"), "export interface ExtendedWord{formattedStability:number}").unwrap();
+    std::os::unix::fs::symlink(beyond.path().join("escape.d.ts"), root.join("typings/escape.d.ts")).unwrap();
     let engine = PluginEngine::new().unwrap();
     let component = engine
         .compile_bytes(&fs::read(std::env::args().nth(1).unwrap()).unwrap())
@@ -243,9 +266,40 @@ fn main() {
             ("demo", "<image src='https://example.com/forecast.svg'/>", "forecast", ""),
             ("demo", "😀<view catch:tap='tap'/>", "tap'", "demo.ts"),
             ("page", "<view bindtap='save'/>", "save", "page.js"),
+            ("component-local", "😀{{word.formattedStability}}", "formattedStability", "component-local.ts"),
+            ("component-local", "{{word.detail.score}}", "score", "component-local.ts"),
+            ("component-alias", "{{word.formattedStability}}", "formattedStability", "typings/word.d.ts"),
+            ("component-alias", "{{word.detail.score}}", "score", "typings/word.d.ts"),
+            ("component-alias", "{{word.formattedStrength}}", "formattedStrength", ""),
+            ("component-data", "😀{{processedWord.displayPhoneticUk || word.ipa.uk || ''}}", "displayPhoneticUk", "component-data.ts"),
+            ("component-data", "{{processedWord.detail.score}}", "score", "component-data.ts"),
+            ("component-data", "{{processedWord.inherited}}", "inherited", ""),
+            ("component-data", "{{processedWord.missing}}", "missing", ""),
+            ("component-data", r#"<view wx:for="{{processedWord.definitions || []}}" wx:key="index"/>"#, "definitions", "component-data.ts"),
+            ("component-data", "{{processedWord.definitions[0]}}", "definitions", ""),
+            ("component-data", "{{processedWord.definitions || [item]}}", "definitions", ""),
+            ("component-data", "{{processedWord.definitions || items[key] || []}}", "definitions", ""),
+            ("component-data-ambiguous", "{{processedWord.score}}", "score", ""),
+            ("component-data-base-composite", "{{processedWord.score}}", "score", ""),
+            ("component-data-base-index", "{{processedWord.score}}", "score", ""),
+            ("component-data-base-extends", "{{processedWord.score}}", "score", ""),
+            ("component-data-base-unknown", "{{processedWord.score}}", "score", ""),
+            ("component-data-base-import", "{{processedWord.score}}", "score", "component-data-base-import.ts"),
+            ("component-data-union", "{{processedWord.score}}", "score", ""),
+            ("component-data-import", "{{word.formattedStability}}", "formattedStability", "typings/word.d.ts"),
+            ("component-ambiguous", "{{word.formattedStability}}", "formattedStability", ""),
+            ("component-escape", "{{word.formattedStability}}", "formattedStability", ""),
+            ("component-symlink", "{{word.formattedStability}}", "formattedStability", ""),
+            ("component-multiple", "{{word.formattedStability}}", "formattedStability", ""),
+            ("literal-component", "{{word.formattedStability}}", "formattedStability", "literal-component.ts"),
             ("demo", "{{count}}", "count", "demo.ts"),
             ("demo", "<x-nav/>", "x-nav", "other.wxml"),
             ("demo", "<view class='card'/>", "card", "demo.wxss"),
+            ("demo", "<view class='a'/>", "a'/", ""),
+            ("demo", "<view class='a😀'/>", "a😀", "demo.wxss"),
+            ("demo", "<view class='a\u{0301}'/>", "a\u{0301}", "demo.wxss"),
+            ("demo", r#"<view class='foo"bar'/>"#, "foo", ""),
+            ("demo", r#"<view class="foo'bar"/>"#, "bar", ""),
             (
                 "demo",
                 "<view class='{{ok}} shared'/>",
@@ -334,11 +388,11 @@ fn main() {
             if allowed && !dest.is_empty() {
                 assert_eq!(result.len(), 1);
                 assert_eq!(result[0].path, root.join(dest));
-                if matches!(needle, "summary" | "name" | "label" | "shared") {
+                if matches!(needle, "summary" | "name" | "label" | "shared" | "a😀" | "a\u{0301}" | "formattedStability" | "score") {
                     let body = fs::read_to_string(root.join(dest)).unwrap();
                     let col = body[..body.find(needle).unwrap()].encode_utf16().count() as u32;
                     assert_eq!(result[0].range.start, Pos::new(0, col));
-                    assert_eq!(result[0].range.end, Pos::new(0, col + needle.len() as u32));
+                    assert_eq!(result[0].range.end, Pos::new(0, col + needle.encode_utf16().count() as u32));
                 }
                 if stem == "demo" && needle == "tap'" {
                     assert_eq!(result[0].range.start, Pos::new(1, 6));

@@ -4,6 +4,10 @@
 
 English · [简体中文](README.zh-CN.md)
 
+[![OpenIDEA marketplace download trend](https://raw.githubusercontent.com/exitNA/openidea-wechat-miniprogram/marketplace-stats/downloads.svg)](https://openidea.sh/plugins)
+
+Daily snapshots of the official marketplace index; cumulative package downloads, not installs or unique users. Cached data may lag.
+
 - Highlight WXML, WXSS and WXS.
 - Jump from WXML to event handlers and data fields in JavaScript or TypeScript.
 - Find templates, components and styles, or open imported files, local images and registered pages.

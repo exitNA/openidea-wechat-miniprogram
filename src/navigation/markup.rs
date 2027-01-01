@@ -30,6 +30,9 @@ pub(super) fn target(text: &str, cursor: usize) -> Option<Target<'_>> {
     let word = |i: usize| &text[tokens[i].range.clone()];
     let i = tokens.iter().position(|t| t.range.contains(&cursor))?;
     let name = word(i);
+    let quote = (tokens[i].kind == H::String)
+        .then(|| class_quote(text, &tokens, i))
+        .flatten();
     match tokens[i].kind {
         H::Tag => Some(Target::Tag(name)),
         H::Variable | H::Property | H::FunctionCall => {
@@ -50,7 +53,19 @@ pub(super) fn target(text: &str, cursor: usize) -> Option<Target<'_>> {
             let close = (i + 1..tokens.len()).find(|&j| {
                 matches!(word(j), "{{" | "}}") || matches!(tokens[j].kind, H::Attribute | H::Tag)
             })?;
-            let brackets = (open + 1..close).any(|j| matches!(word(j), "[" | "]"));
+            // An exact trailing `|| []` is an empty collection fallback,
+            // not a computed property. Other array/subscript syntax remains
+            // outside the static lookup contract.
+            let bracket_end = if close >= open + 5
+                && word(close - 3) == "||"
+                && word(close - 2) == "["
+                && word(close - 1) == "]"
+            {
+                close - 2
+            } else {
+                close
+            };
+            let brackets = (open + 1..bracket_end).any(|j| matches!(word(j), "[" | "]"));
             let subscript = first == i
                 && first == open + 3
                 && close == i + 2
@@ -113,14 +128,14 @@ pub(super) fn target(text: &str, cursor: usize) -> Option<Target<'_>> {
             }
             Some(local.unwrap_or(Target::Data(chain)))
         }
-        H::String if class_fragment(text, &tokens, i) => {
+        H::String if quote.is_some() => {
             // Static words separated from interpolations remain navigable.
             // Never interpret fragments of "btn-{{size}}" as class names.
             let offset = cursor - tokens[i].range.start;
-            let boundary = |c: char| c.is_whitespace() || matches!(c, '\'' | '"');
+            let boundary = |c: char| c.is_whitespace() || Some(c) == quote;
             let start = name[..offset].trim_end_matches(|c| !boundary(c)).len();
             let word = name[start..].split(boundary).next()?;
-            if (start == 0 && !name.starts_with(['\'', '"']))
+            if (start == 0 && !name.starts_with(quote?))
                 || start + word.len() == name.len()
                 || offset >= start + word.len()
             {
@@ -252,21 +267,30 @@ pub(super) fn templates<'a>(
 
 // The lexer emits a separate string token on each side of an interpolation.
 // Ignore JS string literals inside the expression itself.
-fn class_fragment(text: &str, tokens: &[Token], i: usize) -> bool {
+fn class_quote(text: &str, tokens: &[Token], i: usize) -> Option<char> {
     let mut binding = false;
-    for t in tokens[..i].iter().rev() {
+    for (j, t) in tokens[..i].iter().enumerate().rev() {
         let s = &text[t.range.clone()];
         match t.kind {
             H::Punctuation if s == "}}" => binding = true,
-            H::Punctuation if s == "{{" && !binding => return false,
+            H::Punctuation if s == "{{" && !binding => return None,
             H::Punctuation if s == "{{" => binding = false,
-            H::Punctuation if matches!(s, ">" | "/>") => return false,
-            H::Attribute => return s == "class",
-            H::Tag => return false,
+            H::Punctuation if matches!(s, ">" | "/>") => return None,
+            H::Attribute if s == "class" => {
+                let first = tokens.get(j + 2)?;
+                if first.kind != H::String || &text[tokens.get(j + 1)?.range.clone()] != "=" {
+                    return None;
+                }
+                return text[first.range.clone()]
+                    .chars()
+                    .next()
+                    .filter(|c| matches!(c, '\'' | '"'));
+            }
+            H::Attribute | H::Tag => return None,
             _ => {}
         }
     }
-    false
+    None
 }
 
 // Track only elements containing the binding. A sibling loop cannot shadow it.
