@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="632" height="340" viewBox="0 0 632 340" role="img" aria-labelledby="title desc">
   <title id="title">OpenIDEA · 累计下载次数</title>
-  <desc id="desc">累计下载次数: 358 · 2027-01-01 · 来源 2027-01-01 14:07:37 UTC · 采集 2027-01-01 14:50:53 UTC · UTC每日最新累计包下载（非安装／用户），缺日无采样</desc>
+  <desc id="desc">累计下载次数: 372 · 2027-01-01 · 来源 2027-01-01 21:08:23 UTC · 采集 2027-01-01 23:24:30 UTC · UTC每日最新累计包下载（非安装／用户），缺日无采样</desc>
   <style>
     text {font-family:system-ui,sans-serif}
     .heading {fill:#24292f;font-size:15px;font-weight:600}
@@ -16,10 +16,10 @@
       .correction {fill:#f0883e;stroke:#0d1117}
     }
   </style>
-  <text class="heading" x="62" y="26">累计下载次数</text><text class="meta" x="568" y="26" text-anchor="end">来源 01-01 14:07 UTC</text>
+  <text class="heading" x="62" y="26">累计下载次数</text><text class="meta" x="568" y="26" text-anchor="end">来源 01-01 21:08 UTC</text>
   <line class="grid" x1="62" y1="286.000000" x2="568" y2="286.000000"/><text class="tick" x="50" y="290.000000" text-anchor="end">0</text><line class="grid" x1="62" y1="228.000000" x2="568" y2="228.000000"/><text class="tick" x="50" y="232.000000" text-anchor="end">100</text><line class="grid" x1="62" y1="170.000000" x2="568" y2="170.000000"/><text class="tick" x="50" y="174.000000" text-anchor="end">200</text><line class="grid" x1="62" y1="112.000000" x2="568" y2="112.000000"/><text class="tick" x="50" y="116.000000" text-anchor="end">300</text><line class="grid" x1="62" y1="54.000000" x2="568" y2="54.000000"/><text class="tick" x="50" y="58.000000" text-anchor="end">400</text>
   <path class="axis" d="M62 54V286H568" fill="none"/><text class="tick date" x="62.000000" y="310" text-anchor="middle">12/29</text><text class="tick date" x="230.666667" y="310" text-anchor="middle">12/30</text><text class="tick date" x="399.333333" y="310" text-anchor="middle">12/31</text><text class="tick date" x="568.000000" y="310" text-anchor="middle">01/01</text>
-  <path class="series" d="M62.000000,184.500000 C230.666667,149.120000 399.333333,113.740000 568.000000,78.360000"/>
-  <circle class="dot" cx="62.000000" cy="184.500000" r="2.75"/> <circle class="dot" cx="568.000000" cy="78.360000" r="4"/>
-  <text class="value" x="577.000000" y="68.360000">358</text>
+  <path class="series" d="M62.000000,184.500000 C230.666667,146.413333 399.333333,108.326667 568.000000,70.240000"/>
+  <circle class="dot" cx="62.000000" cy="184.500000" r="2.75"/> <circle class="dot" cx="568.000000" cy="70.240000" r="4"/>
+  <text class="value" x="577.000000" y="60.240000">372</text>
 </svg>
