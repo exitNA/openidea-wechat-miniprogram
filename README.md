@@ -17,5 +17,3 @@ Use **Go to Definition** (⌘B on macOS). Navigation needs permission to read re
 [Source](https://github.com/exitNA/openidea-wechat-miniprogram) · [Apache-2.0](LICENSE) · [Third-party notices](NOTICE)
 
 [![OpenIDEA marketplace download trend](https://raw.githubusercontent.com/exitNA/openidea-wechat-miniprogram/marketplace-stats/downloads.svg)](https://openidea.sh/plugins)
-
-Daily snapshots of the official marketplace index; cumulative package downloads, not installs or unique users. Cached data may lag.
