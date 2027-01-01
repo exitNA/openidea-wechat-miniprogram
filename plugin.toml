@@ -1,9 +1,15 @@
 id = "exitna.wechat-miniprogram"
 name = "WeChat Mini Program"
-version = "0.1.2"
+version = "0.1.3"
 icon = "icon.svg"
 description = "WeChat Mini Program plugin (微信小程序插件) with syntax highlighting for WXML, WXSS and WXS. Jump to event handlers, data fields, templates, components, styles, local images and pages. Hover over wx APIs for official SDK documentation, compatibility and deprecation."
 change-notes = """
+### 0.1.3
+
+- Jump to explicitly typed component data and property fields, including static collections with an empty fallback.
+- Fix navigation to CSS classes containing Unicode characters.
+- Fix class navigation inside quoted WXML attributes containing the opposite quote.
+
 ### 0.1.2
 
 - WXML image path navigation

@@ -149,6 +149,18 @@ impl<'a> Parts<'a> {
             },
         )
     }
+    fn literal_field(&self, mut key: usize, fields: &[&str]) -> Option<usize> {
+        for field in fields {
+            if self.word(key + 1) != ":"
+                || self.word(key + 2) != "{"
+                || !matches!(self.word(self.0[key + 2].end + 1), "," | "}")
+            {
+                return None;
+            }
+            key = self.member(key + 2, field).ok()??;
+        }
+        (self.word(key + 1) == ":").then_some(key)
+    }
     fn callable(&self, i: usize) -> bool {
         if i > 0 && self.word(i - 1) == "*" {
             return false;
@@ -211,10 +223,16 @@ pub(super) enum Definition<'a> {
         module: &'a str,
         name: &'a str,
         skip: usize,
+        component_contract: bool,
     },
 }
-pub(super) fn imported_field(source: &str, name: &str, chain: &[&str]) -> Option<usize> {
-    match Parts::parse(source)?.shape_field(name, chain, source, true)? {
+pub(super) fn imported_field(
+    source: &str,
+    name: &str,
+    chain: &[&str],
+    component: bool,
+) -> Option<usize> {
+    match Parts::parse(source)?.shape_field(name, chain, source, true, component)? {
         Definition::Here(i) => Some(i),
         Definition::Import { .. } => None,
     }
@@ -329,28 +347,27 @@ pub(super) fn find<'a>(
         } else {
             None
         };
-        let mut i = match (data, prop) {
+        let i = match (data, prop) {
             (None, None) if !component && typescript => {
                 return parts.page_field(call, chain, source);
             }
             (Some(i), None) => i,
             (None, Some(i)) if chain.len() == 1 => i,
+            (None, Some(i)) if typescript => {
+                return parts.component_property_field(root, i, chain, source);
+            }
             _ => return None,
         };
+        if component
+            && typescript
+            && chain.len() > 1
+            && parts.word(i + 2) == "{"
+            && parts.word(parts.0[i + 2].end + 1) == "as"
+        {
+            return parts.component_data_field(i, chain, source);
+        }
         // A component property descriptor is metadata, never API data.
-        for field in &chain[1..] {
-            if parts.word(i + 1) != ":"
-                || parts.word(i + 2) != "{"
-                || !matches!(parts.word(parts.0[i + 2].end + 1), "," | "}")
-            {
-                return None;
-            }
-            i = parts.member(i + 2, field).ok()??;
-        }
-        if parts.word(i + 1) != ":" {
-            return None;
-        }
-        i
+        parts.literal_field(i, &chain[1..])?
     };
     Some(Definition::Here(parts.key_pos(key)))
 }

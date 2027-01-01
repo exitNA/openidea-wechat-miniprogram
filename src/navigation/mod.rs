@@ -184,20 +184,41 @@ fn resolve(doc: &Document, at: Position) -> Option<Location> {
                     module,
                     name: ty,
                     skip,
+                    component_contract,
                 } => {
-                    // One explicit, adjacent TypeScript module. No package,
-                    // directory, resolver alias or recursive module search.
-                    let file = module.strip_prefix("./")?;
-                    if file.is_empty()
-                        || !file
-                            .chars()
-                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
-                    {
-                        return None;
-                    }
-                    let path = join(&app, parent, &format!("{file}.ts"))?;
-                    let source = read(&project, &path)??;
-                    let i = script::imported_field(&source, ty, chain.get(skip..)?)?;
+                    // One explicit TypeScript module; only a typed Component
+                    // data/property contract may additionally use a simple project alias.
+                    let base = if component_contract && module.starts_with('@') {
+                        config::type_alias(&project, &app, parent, module)?
+                    } else {
+                        let file = module.strip_prefix("./")?;
+                        if file.is_empty()
+                            || !file
+                                .chars()
+                                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+                        {
+                            return None;
+                        }
+                        join(&app, parent, file)?
+                    };
+                    let ts = format!("{base}.ts");
+                    let (path, source) = if component_contract {
+                        let declaration = format!("{base}.d.ts");
+                        match (read(&project, &ts)?, read(&project, &declaration)?) {
+                            (Some(body), None) => (ts, body),
+                            (None, Some(body)) => (declaration, body),
+                            _ => return None,
+                        }
+                    } else {
+                        let source = read(&project, &ts)??;
+                        (ts, source)
+                    };
+                    let i = script::imported_field(
+                        &source,
+                        ty,
+                        chain.get(skip..)?,
+                        component_contract,
+                    )?;
                     Some(location(path, &source, i, name))
                 }
             }

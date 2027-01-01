@@ -667,3 +667,40 @@ fn native_static_image_paths() {
         assert!(go("weapp/p/index.wxml", source).is_none(), "{source}");
     }
 }
+
+#[test]
+fn css_non_ascii_identifier_is_not_a_partial_match() {
+    let h = MockHost::install();
+    for suffix in ["😀", "\u{0301}"] {
+        h.add_file("p/index.wxss", &format!(".a{suffix}{{}}"));
+        assert!(
+            page("<view class='|a'/>").is_none(),
+            "must not resolve prefix a of CSS identifier a{suffix}"
+        );
+        let complete = page(&format!("<view class='|a{suffix}'/>")).unwrap();
+        assert_eq!(
+            complete.range.end.character,
+            1 + format!("a{suffix}").encode_utf16().count() as u32
+        );
+    }
+}
+
+#[test]
+fn opposite_quotes_inside_class_value_are_not_delimiters() {
+    let h = MockHost::install();
+    h.add_file("p/index.wxss", ".foo{} .bar{} .real{}");
+    for source in [
+        r#"<view class='|foo"bar real'/>"#,
+        r#"<view class='foo"|bar real'/>"#,
+        r#"<view class="|foo'bar real"/>"#,
+        r#"<view class="foo'|bar real"/>"#,
+        r#"<view class='{{x}} |foo"bar real'/>"#,
+    ] {
+        assert!(
+            page(source).is_none(),
+            "must not split class token: {source}"
+        );
+    }
+    assert!(page(r#"<view class='foo"bar |real'/>"#).is_some());
+    assert!(page(r#"<view class='{{x}} |real foo"bar'/>"#).is_some());
+}
