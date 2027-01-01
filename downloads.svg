@@ -1,31 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="632" height="212" viewBox="0 0 632 212" role="img" aria-labelledby="title desc">
-  <title id="title">OpenIDEA · Cumulative marketplace downloads</title>
-  <desc id="desc">Cumulative marketplace downloads: 336 · 2027-01-01</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="632" height="340" viewBox="0 0 632 340" role="img" aria-labelledby="title desc">
+  <title id="title">OpenIDEA · Cumulative downloads</title>
+  <desc id="desc">Cumulative downloads: 341 · 2027-01-01 · Updated 2027-01-01 05:05:54 UTC · Official index, daily cumulative package downloads (not installs/users); cache may lag.</desc>
   <style>
-    .bg { fill:#ffffff; stroke:#d0d7de } .label { fill:#57606a; font-family:sans-serif; font-size:12px }
-    .value { fill:#24292f; font-family:sans-serif; font-size:22px; font-weight:bold } .line { stroke:#0969da }
-    .grid { stroke:#d8dee4 } .dot { fill:#0969da; stroke:#ffffff }
-    .correction { fill:#bc4c00; stroke:#ffffff }
-    @media (prefers-color-scheme:dark) {
-      .bg { fill:#161b22; stroke:#30363d } .label { fill:#9da7b3 }
-      .value { fill:#e6edf3 } .line { stroke:#58a6ff }
-      .grid { stroke:#30363d } .dot { fill:#58a6ff; stroke:#161b22 }
-      .correction { fill:#f0883e; stroke:#161b22 }
+    text {font-family:system-ui,sans-serif}
+    .heading {fill:#24292f;font-size:15px;font-weight:600}
+    .tick {fill:#57606a;font-size:12px} .meta {fill:#6e7781;font-size:11px}
+    .value {fill:#0969da;font-weight:600;font-size:23px}
+    .grid {stroke:#eaeef2;stroke-width:1} .axis {stroke:#b1bac4;stroke-width:1}
+    .series {stroke:#0969da;stroke-width:2.4;fill:none;stroke-linecap:round;stroke-linejoin:round}
+    .dot {fill:#0969da;stroke:#fff;stroke-width:1.6} .correction {fill:#bc4c00;stroke:#fff;stroke-width:1.6}
+    @media(prefers-color-scheme:dark) {
+      .heading {fill:#e6edf3} .tick,.meta {fill:#8b949e}
+      .grid {stroke:#21262d} .axis {stroke:#484f58} .value {fill:#58a6ff}
+      .series {stroke:#58a6ff} .dot {fill:#58a6ff;stroke:#0d1117}
+      .correction {fill:#f0883e;stroke:#0d1117}
     }
   </style>
-  <rect class="bg" x="0.5" y="0.5" width="631" height="211" rx="8"/>
-  <g class="label">
-    <text x="24" y="26">Cumulative marketplace downloads</text>
-    <text x="608" y="26" text-anchor="end">Updated 2027-01-01 04:28:54 UTC</text>
-    <text x="44" y="66" text-anchor="end">336</text>
-    <text x="44" y="172" text-anchor="end">0</text>
-    <text x="56" y="190">2026-12-29</text><text x="576" y="190" text-anchor="end">2027-01-01</text>
-    <text x="316" y="190" text-anchor="middle">UTC</text>
-  </g>
-  <text class="value" x="24" y="50">336</text>
-  <path class="grid" d="M56 62H576 M56 168H576" fill="none"/>
-  <polyline class="line" points="56.00,113.74 551.44,63.26 576.00,62.00" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle class="dot" cx="56.00" cy="113.74" r="4" stroke-width="1.5"/> <circle class="dot" cx="576.00" cy="62.00" r="4" stroke-width="1.5"/>
-  <text class="label" x="64.00" y="104.74" text-anchor="start">172</text> <text class="label" x="568.00" y="79.00" text-anchor="end">336</text>
-  
+  <text class="heading" x="62" y="26">Cumulative downloads</text><text class="meta" x="568" y="26" text-anchor="end">Updated 01-01 05:05 UTC</text>
+  <line class="grid" x1="62" y1="286.000000" x2="568" y2="286.000000"/><text class="tick" x="50" y="290.000000" text-anchor="end">0</text><line class="grid" x1="62" y1="228.000000" x2="568" y2="228.000000"/><text class="tick" x="50" y="232.000000" text-anchor="end">100</text><line class="grid" x1="62" y1="170.000000" x2="568" y2="170.000000"/><text class="tick" x="50" y="174.000000" text-anchor="end">200</text><line class="grid" x1="62" y1="112.000000" x2="568" y2="112.000000"/><text class="tick" x="50" y="116.000000" text-anchor="end">300</text><line class="grid" x1="62" y1="54.000000" x2="568" y2="54.000000"/><text class="tick" x="50" y="58.000000" text-anchor="end">400</text>
+  <path class="axis" d="M62 54V286H568" fill="none"/><text class="tick date" x="62.000000" y="310" text-anchor="middle">12/29</text><text class="tick date" x="188.500000" y="310" text-anchor="middle">12/30</text><text class="tick date" x="315.000000" y="310" text-anchor="middle">12/31</text><text class="tick date" x="441.500000" y="310" text-anchor="middle">01/01</text>
+  <path class="series" d="M138.678912,184.500000 C241.145864,137.319634 343.612816,109.196265 446.079769,93.440000 C452.427218,92.463957 458.774668,92.778330 465.122118,91.120000 C466.205567,90.836939 467.289016,89.308364 468.372465,88.220000"/>
+  <circle class="dot" cx="138.678912" cy="184.500000" r="2.75"/> <circle class="dot" cx="446.079769" cy="93.440000" r="2.75"/> <circle class="dot" cx="465.122118" cy="91.120000" r="2.75"/> <circle class="dot" cx="468.372465" cy="88.220000" r="4"/>
+  <text class="value" x="477.372465" y="78.220000">341</text>
 </svg>
