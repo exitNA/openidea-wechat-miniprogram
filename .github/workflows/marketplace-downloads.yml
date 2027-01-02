@@ -1,7 +1,7 @@
 name: Marketplace downloads
 on:
   schedule:
-    - cron: '59 5,11,17,23 * * *'
+    - cron: '30 5,11,17,23 * * *'
   workflow_dispatch:
 
 permissions:
